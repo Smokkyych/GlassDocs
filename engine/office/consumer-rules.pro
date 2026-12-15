@@ -1,0 +1,4 @@
+-keep class org.libreoffice.kit.** { *; }
+-keep interface org.libreoffice.kit.** { *; }
+-keep class com.smokkych.glassdocs.engine.office.ILokEngineService** { *; }
+-keep class com.smokkych.glassdocs.engine.office.ILokEngineCallback** { *; }

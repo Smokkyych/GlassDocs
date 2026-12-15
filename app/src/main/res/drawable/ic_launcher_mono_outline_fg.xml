@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Minimalist AMOLED pure-white outline wireframe document -->
+    <path
+        android:pathData="M37,24 L61,24 L76,39 L76,74 C76,77.9 72.9,81 69,81 L37,81 C33.1,81 30,77.9 30,74 L30,31 C30,27.1 33.1,24 37,24 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.0" />
+
+    <!-- Folded corner line -->
+    <path
+        android:pathData="M61,24 L61,35 C61,37.2 62.8,39 65,39 L76,39"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.8" />
+
+    <!-- Minimalist pure-white horizontal lines -->
+    <path
+        android:pathData="M41,49 L65,49"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.0" />
+    <path
+        android:pathData="M41,58 L66,58"
+        android:strokeColor="#CCFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.0" />
+    <path
+        android:pathData="M41,67 L56,67"
+        android:strokeColor="#99FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.0" />
+</vector>

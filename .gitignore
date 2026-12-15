@@ -1,0 +1,28 @@
+*.iml
+.gradle/
+.kotlin/
+local.properties
+**/.idea/
+.DS_Store
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+keystore.properties
+signing.properties
+*.hprof
+hs_err_pid*.log
+replay_pid*.log
+
+# Native LibreOfficeKit libraries (distributed separately via GitHub Releases)
+engine/office/src/main/jniLibs/
+*.so
+
+# Android build outputs
+*.apk
+*.aab

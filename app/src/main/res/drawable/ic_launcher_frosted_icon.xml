@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- True-alpha Frosted Ice Glass squircle (bright airy translucent crystal, zero black fill) -->
+    <path
+        android:pathData="M54,5 C95,5 103,13 103,54 C103,95 95,103 54,103 C13,103 5,95 5,54 C5,13 13,5 54,5 Z"
+        android:strokeWidth="1.9">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="103"
+                android:endY="103"
+                android:startX="5"
+                android:startY="5"
+                android:type="linear">
+                <item android:color="#CCFFFFFF" android:offset="0.0" />
+                <item android:color="#A4E6F2FF" android:offset="0.52" />
+                <item android:color="#B4CFE0F5" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="103"
+                android:endY="103"
+                android:startX="5"
+                android:startY="5"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#B8FFFFFF" android:offset="0.52" />
+                <item android:color="#8894A3B8" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft luminous frost highlight -->
+    <path android:pathData="M54,6.5 C89,6.5 99.5,14.5 101,42 C82,28 32,26 7,42 C8.5,14.5 19,6.5 54,6.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="42"
+                android:startX="54"
+                android:startY="6.5"
+                android:type="linear">
+                <item android:color="#66FFFFFF" android:offset="0.0" />
+                <item android:color="#00FFFFFF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Back frosted depth card -->
+    <path
+        android:pathData="M34,30 L58,30 L69,41 L69,75 C69,78.0 66.6,80.4 63.6,80.4 L34,80.4 C31.0,80.4 28.6,78.0 28.6,75 L28.6,35.4 C28.6,32.4 31.0,30 34,30 Z"
+        android:fillColor="#1C0F172A"
+        android:strokeColor="#99FFFFFF"
+        android:strokeWidth="1.0" />
+
+    <!-- Main pure frosted white document -->
+    <path
+        android:pathData="M38,26 L60,26 L73,39 L73,72 C73,75.5 70.1,78.4 66.6,78.4 L38,78.4 C34.5,78.4 31.6,75.5 31.6,72 L31.6,32.4 C31.6,28.9 34.5,26 38,26 Z"
+        android:strokeWidth="1.6">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="73"
+                android:endY="78.4"
+                android:startX="31.6"
+                android:startY="26"
+                android:type="linear">
+                <item android:color="#F2FFFFFF" android:offset="0.0" />
+                <item android:color="#D6F1F5F9" android:offset="0.58" />
+                <item android:color="#B8DCE6F2" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="73"
+                android:endY="78.4"
+                android:startX="31.6"
+                android:startY="26"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#8864748B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Folded icy corner -->
+    <path
+        android:pathData="M60,26 L60,35.2 C60,37.3 61.7,39 63.8,39 L73,39 Z"
+        android:fillColor="#FFCBD5E1" />
+
+    <!-- Crisp deep-slate document lines -->
+    <path
+        android:pathData="M40.5,47.5 L62.5,47.5"
+        android:strokeColor="#E01E293B"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.1" />
+    <path
+        android:pathData="M40.5,55.8 L63.5,55.8"
+        android:strokeColor="#B4334155"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.1" />
+    <path
+        android:pathData="M40.5,64.1 L55,64.1"
+        android:strokeColor="#88475569"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.1" />
+</vector>

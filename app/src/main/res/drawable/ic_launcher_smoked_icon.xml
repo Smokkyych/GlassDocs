@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- True-alpha Smoked Dark Liquid Glass squircle (wallpaper softly shines through!) -->
+    <path
+        android:pathData="M54,5 C95,5 103,13 103,54 C103,95 95,103 54,103 C13,103 5,95 5,54 C5,13 13,5 54,5 Z"
+        android:strokeWidth="1.9">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="103"
+                android:endY="103"
+                android:startX="5"
+                android:startY="5"
+                android:type="linear">
+                <item android:color="#9C0C111D" android:offset="0.0" />
+                <item android:color="#74141D2E" android:offset="0.50" />
+                <item android:color="#96070B14" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="103"
+                android:endY="103"
+                android:startX="5"
+                android:startY="5"
+                android:type="linear">
+                <item android:color="#CCFFFFFF" android:offset="0.0" />
+                <item android:color="#38CBD5E1" android:offset="0.48" />
+                <item android:color="#7A94A3B8" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper smoked-glass specular reflection -->
+    <path android:pathData="M54,6.5 C89,6.5 99.5,14.5 101,42 C82,28 32,26 7,42 C8.5,14.5 19,6.5 54,6.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="42"
+                android:startX="54"
+                android:startY="6.5"
+                android:type="linear">
+                <item android:color="#38FFFFFF" android:offset="0.0" />
+                <item android:color="#00FFFFFF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Back translucent silver depth layer -->
+    <path
+        android:pathData="M34,30 L58,30 L69,41 L69,75 C69,78.0 66.6,80.4 63.6,80.4 L34,80.4 C31.0,80.4 28.6,78.0 28.6,75 L28.6,35.4 C28.6,32.4 31.0,30 34,30 Z"
+        android:fillColor="#18FFFFFF"
+        android:strokeColor="#40FFFFFF"
+        android:strokeWidth="1.0" />
+
+    <!-- Main smoked translucent glass document -->
+    <path
+        android:pathData="M38,26 L60,26 L73,39 L73,72 C73,75.5 70.1,78.4 66.6,78.4 L38,78.4 C34.5,78.4 31.6,75.5 31.6,72 L31.6,32.4 C31.6,28.9 34.5,26 38,26 Z"
+        android:strokeWidth="1.7">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="73"
+                android:endY="78.4"
+                android:startX="31.6"
+                android:startY="26"
+                android:type="linear">
+                <item android:color="#64F1F5F9" android:offset="0.0" />
+                <item android:color="#2E94A3B8" android:offset="0.52" />
+                <item android:color="#1E334155" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="73"
+                android:endY="78.4"
+                android:startX="31.6"
+                android:startY="26"
+                android:type="linear">
+                <item android:color="#F0FFFFFF" android:offset="0.0" />
+                <item android:color="#80CBD5E1" android:offset="0.52" />
+                <item android:color="#5894A3B8" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Diagonal glass sheen -->
+    <path
+        android:pathData="M33.5,45 L56,27.2 L63,27.2 L33.5,55.5 Z"
+        android:fillColor="#2AFFFFFF" />
+
+    <!-- Folded glass corner -->
+    <path
+        android:pathData="M60,26 L60,35.2 C60,37.3 61.7,39 63.8,39 L73,39 Z"
+        android:fillColor="#A6FFFFFF" />
+
+    <!-- Luminous silver-white text lines -->
+    <path
+        android:pathData="M40.5,47.5 L62.5,47.5"
+        android:strokeColor="#F4FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.1" />
+    <path
+        android:pathData="M40.5,55.8 L63.5,55.8"
+        android:strokeColor="#C2E2E8F0"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.1" />
+    <path
+        android:pathData="M40.5,64.1 L55,64.1"
+        android:strokeColor="#8CCBD5E1"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.1" />
+</vector>
