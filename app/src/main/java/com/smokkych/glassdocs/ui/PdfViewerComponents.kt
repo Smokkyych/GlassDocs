@@ -58,7 +58,6 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -119,15 +118,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smokkych.glassdocs.core.files.suspendRunCatching
 import com.smokkych.glassdocs.core.ui.AdaptiveDialog
+import com.smokkych.glassdocs.core.ui.AdaptiveLoadingIndicator
 import com.smokkych.glassdocs.core.ui.AdaptiveTextField
 import com.smokkych.glassdocs.core.ui.AppThemeConfig
 import com.smokkych.glassdocs.core.ui.GlassShaders
 import com.smokkych.glassdocs.core.ui.GlassSurface
+import com.smokkych.glassdocs.core.ui.LocalIsEnglish
 import com.smokkych.glassdocs.core.ui.PageReadingMode
 import com.smokkych.glassdocs.core.ui.UiStyle
 import com.smokkych.glassdocs.core.ui.adaptiveBarCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveChipCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveCornerDp
+import com.smokkych.glassdocs.core.ui.loc
 import com.smokkych.glassdocs.core.ui.pageReadingModeEffect
 import com.smokkych.glassdocs.engine.pdf.PdfAnnotationColor
 import com.smokkych.glassdocs.engine.pdf.PdfAnnotationTool
@@ -302,7 +304,7 @@ internal fun <K> ViewerZoomResetPill(
             .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
         Text(
-            text = "${zoom.zoomPercent}% • сброс",
+            text = "${zoom.zoomPercent}% • ${loc("сброс", "reset")}",
             color = Color.White,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold
@@ -337,15 +339,14 @@ internal fun PdfPagesViewport(
     onHighlightCommitted: (pageIndex: Int, rects: List<PdfNormRect>) -> Unit,
     onInkStrokeAdded: (pageIndex: Int, stroke: PdfInkStroke) -> Unit,
     onNoteTapCreate: (pageIndex: Int, xNorm: Float, yNorm: Float) -> Unit,
-    onNoteClicked: (PdfNoteItem) -> Unit
+    onNoteClicked: (PdfNoteItem) -> Unit,
+    zoom: DocumentZoomState<Int> = remember(session) { DocumentZoomState() }
 ) {
     val containerWidthPx = LocalWindowInfo.current.containerSize.width
     val density = LocalDensity.current
     // Crisp 1x physical screen width (never huge 65 MB bitmaps; zoom sharpness comes from hi-res visible tile!)
     val baseWidthPx = (containerWidthPx - with(density) { 24.dp.toPx().toInt() })
         .coerceIn(720, 1600)
-
-    val zoom = remember(session) { DocumentZoomState<Int>() }
 
     LaunchedEffect(listState, session.pageCount) {
         snapshotFlow { listState.firstVisibleItemIndex }
@@ -356,15 +357,7 @@ internal fun PdfPagesViewport(
             }
     }
 
-    val colorFilter = remember(pageMode) {
-        when (pageMode) {
-            PageReadingMode.ORIGINAL -> null
-            PageReadingMode.SEPIA -> GlassShaders.sepiaColorFilter()
-            PageReadingMode.SMART_DARK ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) null
-                else GlassShaders.smartDarkFallbackColorFilter()
-        }
-    }
+    val colorFilter = com.smokkych.glassdocs.core.ui.rememberPageColorFilter(pageMode)
 
     val zoomEnabled = activeTool == PdfAnnotationTool.NONE
 
@@ -510,7 +503,8 @@ private fun PdfScreenHiResOverlay(
                     zoom.offsetX.roundToInt(),
                     zoom.offsetY.roundToInt(),
                     listState.firstVisibleItemIndex,
-                    listState.firstVisibleItemScrollOffset
+                    listState.firstVisibleItemScrollOffset,
+                    zoom.layoutGeneration
                 )
             }
         }
@@ -766,7 +760,7 @@ private fun PdfPageCard(
             )
         } else {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                AdaptiveLoadingIndicator(size = 24.dp, strokeWidth = 2.dp)
             }
         }
 
@@ -1040,7 +1034,7 @@ private fun PdfPageCard(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Comment,
-                    contentDescription = "Заметка",
+                    contentDescription = loc("Заметка", "Note"),
                     tint = Color(0xFF2B2100),
                     modifier = Modifier.size(15.dp)
                 )
@@ -1061,7 +1055,8 @@ internal fun PdfSearchOverlayBar(
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    placeholder: String = loc("Поиск по PDF...", "Search PDF...")
 ) {
     GlassSurface(
         darkSurfaceOverride = isDarkSurface,
@@ -1085,7 +1080,7 @@ internal fun PdfSearchOverlayBar(
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) {
                     Text(
-                        text = "Поиск по PDF...",
+                        text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
                         color = fg.copy(alpha = 0.55f),
                         maxLines = 1
@@ -1108,8 +1103,8 @@ internal fun PdfSearchOverlayBar(
             }
 
             if (isSearching) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
+                AdaptiveLoadingIndicator(
+                    size = 16.dp,
                     strokeWidth = 2.dp,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -1124,7 +1119,7 @@ internal fun PdfSearchOverlayBar(
 
             ViewerActionIconButton(
                 icon = Icons.Rounded.KeyboardArrowUp,
-                contentDescription = "Предыдущее",
+                contentDescription = loc("Предыдущее", "Previous"),
                 config = config,
                 isDarkSurface = isDarkSurface,
                 fg = if (matchCount > 0) fg else fg.copy(alpha = 0.35f),
@@ -1133,7 +1128,7 @@ internal fun PdfSearchOverlayBar(
             )
             ViewerActionIconButton(
                 icon = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = "Следующее",
+                contentDescription = loc("Следующее", "Next"),
                 config = config,
                 isDarkSurface = isDarkSurface,
                 fg = if (matchCount > 0) fg else fg.copy(alpha = 0.35f),
@@ -1142,7 +1137,7 @@ internal fun PdfSearchOverlayBar(
             )
             ViewerActionIconButton(
                 icon = Icons.Rounded.Close,
-                contentDescription = "Закрыть поиск",
+                contentDescription = loc("Закрыть поиск", "Close search"),
                 config = config,
                 isDarkSurface = isDarkSurface,
                 fg = fg,
@@ -1191,7 +1186,7 @@ internal fun PdfSelectionActionBar(
             ) {
                 Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Копировать", fontSize = 12.sp)
+                Text(loc("Копировать", "Copy"), fontSize = 12.sp)
             }
             Button(
                 onClick = onHighlight,
@@ -1201,11 +1196,11 @@ internal fun PdfSelectionActionBar(
             ) {
                 Icon(Icons.Rounded.BorderColor, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Маркер", fontSize = 12.sp)
+                Text(loc("Маркер", "Highlight"), fontSize = 12.sp)
             }
             ViewerActionIconButton(
                 icon = Icons.Rounded.Close,
-                contentDescription = "Снять выделение",
+                contentDescription = loc("Снять выделение", "Clear selection"),
                 config = config,
                 isDarkSurface = isDarkSurface,
                 fg = fg,
@@ -1257,11 +1252,12 @@ internal fun PdfAnnotationDock(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val isEn = LocalIsEnglish.current
                 val tools = listOf(
-                    Triple(PdfAnnotationTool.SELECT_TEXT, Icons.Rounded.TextFields, "Текст"),
-                    Triple(PdfAnnotationTool.HIGHLIGHT, Icons.Rounded.BorderColor, "Маркер"),
-                    Triple(PdfAnnotationTool.INK, Icons.Rounded.Draw, "Ручка"),
-                    Triple(PdfAnnotationTool.NOTE, Icons.AutoMirrored.Rounded.Comment, "Заметка")
+                    Triple(PdfAnnotationTool.SELECT_TEXT, Icons.Rounded.TextFields, PdfAnnotationTool.SELECT_TEXT.label(isEn)),
+                    Triple(PdfAnnotationTool.HIGHLIGHT, Icons.Rounded.BorderColor, PdfAnnotationTool.HIGHLIGHT.label(isEn)),
+                    Triple(PdfAnnotationTool.INK, Icons.Rounded.Draw, PdfAnnotationTool.INK.label(isEn)),
+                    Triple(PdfAnnotationTool.NOTE, Icons.AutoMirrored.Rounded.Comment, PdfAnnotationTool.NOTE.label(isEn))
                 )
                 tools.forEach { (tool, icon, label) ->
                     val selected = activeTool == tool
@@ -1347,7 +1343,7 @@ internal fun PdfAnnotationDock(
                         ) {
                             Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("В PDF ($pendingInkCount)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(loc("В PDF ($pendingInkCount)", "Save ($pendingInkCount)"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                     } else {
                         FilledTonalButton(
@@ -1359,25 +1355,11 @@ internal fun PdfAnnotationDock(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Отмена", fontSize = 11.sp)
+                            Text(loc("Отмена", "Undo"), fontSize = 11.sp)
                         }
                     }
                 }
             }
-
-            // Helpful one-line hint for the active tool
-            val hint = when (activeTool) {
-                PdfAnnotationTool.SELECT_TEXT -> "Нажмите на слово или проведите пальцем, чтобы выделить текст"
-                PdfAnnotationTool.HIGHLIGHT -> "Проведите пальцем по тексту, чтобы сразу выделить маркером"
-                PdfAnnotationTool.INK -> "Рисуйте пальцем по странице и нажмите «В PDF» для записи"
-                PdfAnnotationTool.NOTE -> "Коснитесь нужного места страницы, чтобы оставить заметку"
-                PdfAnnotationTool.NONE -> "Выберите инструмент или закройте панель для обычного скролла"
-            }
-            Text(
-                text = hint,
-                style = MaterialTheme.typography.labelSmall,
-                color = fg.copy(alpha = 0.65f)
-            )
         }
     }
 }
@@ -1392,19 +1374,19 @@ internal fun PdfPasswordDialog(
     var visible by remember { mutableStateOf(false) }
 
     AdaptiveDialog(
-        title = "Защищённый PDF",
-        subtitle = "Введите пароль для расшифровки документа",
+        title = loc("Защищённый файл", "Protected file"),
+        subtitle = loc("Введите пароль для открытия", "Enter password to open"),
         icon = Icons.Rounded.Lock,
         onDismissRequest = onDismiss,
         actions = {
             TextButton(onClick = onDismiss) {
-                Text("Отмена")
+                Text(loc("Отмена", "Cancel"))
             }
             Button(
                 onClick = { onSubmit(password) },
                 enabled = password.isNotEmpty()
             ) {
-                Text("Открыть")
+                Text(loc("Открыть", "Open"))
             }
         }
     ) {
@@ -1421,7 +1403,7 @@ internal fun PdfPasswordDialog(
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (password.isEmpty()) {
                     Text(
-                        text = "Пароль PDF",
+                        text = loc("Пароль", "Password"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = fg.copy(alpha = 0.55f)
                     )
@@ -1445,7 +1427,7 @@ internal fun PdfPasswordDialog(
             }
             Icon(
                 imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                contentDescription = "Показать пароль",
+                contentDescription = loc("Показать пароль", "Show password"),
                 tint = fg.copy(alpha = 0.7f),
                 modifier = Modifier
                     .size(22.dp)
@@ -1454,7 +1436,7 @@ internal fun PdfPasswordDialog(
         }
         if (wrongPassword) {
             Text(
-                text = "Неверный пароль. Попробуйте ещё раз.",
+                text = loc("Неверный пароль", "Wrong password"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
             )
@@ -1475,13 +1457,13 @@ internal fun PdfTocAndJumpDialog(
     val validPage = parsedPage != null && parsedPage in 0 until pageCount
 
     AdaptiveDialog(
-        title = "Оглавление и переход",
-        subtitle = "Всего страниц: $pageCount",
+        title = loc("Оглавление и переход", "Contents & Go to page"),
+        subtitle = loc("Страниц: $pageCount", "Pages: $pageCount"),
         icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
         onDismissRequest = onDismiss,
         actions = {
             TextButton(onClick = onDismiss) {
-                Text("Закрыть")
+                Text(loc("Закрыть", "Close"))
             }
             Button(
                 onClick = {
@@ -1492,7 +1474,7 @@ internal fun PdfTocAndJumpDialog(
                 },
                 enabled = validPage
             ) {
-                Text("Перейти")
+                Text(loc("Перейти", "Go"))
             }
         }
     ) {
@@ -1503,7 +1485,7 @@ internal fun PdfTocAndJumpDialog(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Стр. №",
+                text = loc("Стр.", "Page"),
                 style = MaterialTheme.typography.labelLarge,
                 color = fg.copy(alpha = 0.8f)
             )
@@ -1517,7 +1499,7 @@ internal fun PdfTocAndJumpDialog(
 
         if (bookmarks.isEmpty()) {
             Text(
-                text = "В этом PDF нет встроенного оглавления (закладок).",
+                text = loc("В документе нет оглавления", "No table of contents"),
                 style = MaterialTheme.typography.bodySmall,
                 color = fg.copy(alpha = 0.65f)
             )
@@ -1585,26 +1567,26 @@ internal fun PdfNoteEditorDialog(
     var text by remember { mutableStateOf("") }
 
     AdaptiveDialog(
-        title = "Новая заметка",
-        subtitle = "Страница ${pageIndex + 1}",
+        title = loc("Новая заметка", "New note"),
+        subtitle = loc("Страница ${pageIndex + 1}", "Page ${pageIndex + 1}"),
         icon = Icons.AutoMirrored.Rounded.Comment,
         onDismissRequest = onDismiss,
         actions = {
             TextButton(onClick = onDismiss) {
-                Text("Отмена")
+                Text(loc("Отмена", "Cancel"))
             }
             Button(
                 onClick = { onSave(text) },
                 enabled = text.isNotBlank()
             ) {
-                Text("Добавить")
+                Text(loc("Добавить", "Add"))
             }
         }
     ) {
         AdaptiveTextField(
             value = text,
             onValueChange = { text = it },
-            placeholder = "Текст комментария к странице..."
+            placeholder = loc("Текст заметки...", "Note text...")
         )
     }
 }
@@ -1616,7 +1598,7 @@ internal fun PdfNoteViewerDialog(
     onDismiss: () -> Unit
 ) {
     AdaptiveDialog(
-        title = "Заметка • стр. ${note.pageIndex + 1}",
+        title = loc("Заметка • стр. ${note.pageIndex + 1}", "Note • p. ${note.pageIndex + 1}"),
         subtitle = note.author?.takeIf { it.isNotBlank() },
         icon = Icons.AutoMirrored.Rounded.Comment,
         onDismissRequest = onDismiss,
@@ -1627,10 +1609,10 @@ internal fun PdfNoteViewerDialog(
             ) {
                 Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Удалить")
+                Text(loc("Удалить", "Delete"))
             }
             Button(onClick = onDismiss) {
-                Text("Готово")
+                Text(loc("Готово", "Done"))
             }
         }
     ) {

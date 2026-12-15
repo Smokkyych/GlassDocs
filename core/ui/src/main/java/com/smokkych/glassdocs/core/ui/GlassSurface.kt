@@ -21,11 +21,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.translate
@@ -85,11 +87,18 @@ fun rememberGlassBackdrop(): GlassBackdropState {
     }
 }
 
-fun Modifier.glassRoot(backdrop: GlassBackdropState): Modifier = this
+fun Modifier.glassRoot(
+    backdrop: GlassBackdropState,
+    invalidationTick: () -> Int = { 0 }
+): Modifier = this
     .onGloballyPositioned { coords ->
         backdrop.rootPositionInWindow = coords.positionInWindow()
     }
     .layerBackdrop(backdrop.layerBackdrop)
+    .drawWithContent {
+        invalidationTick()
+        drawContent()
+    }
 
 /**
  * Unified adaptive floating surface across all 4 design systems:
@@ -117,12 +126,13 @@ fun GlassSurface(
     val density = LocalDensity.current
     val surfaceContentColor = if (isDark) Color(0xFFF2F4F8) else Color(0xFF111418)
 
-    val resolvedRadius = if (config.style == UiStyle.FLUENT_2) {
+    val resolvedRadius = if (config.style == UiStyle.FLUENT_2 && cornerRadius > 0.dp) {
         config.fluentCornerDp.dp
     } else {
         cornerRadius
     }
     val resolvedShape = shape ?: RoundedCornerShape(resolvedRadius)
+    val isFullBleedDocked = shape == null && cornerRadius == 0.dp
 
     when (config.style) {
         UiStyle.CLASSIC_LITE -> {
@@ -237,28 +247,36 @@ fun GlassSurface(
                         surfacePos = coords.positionInWindow()
                         surfaceSize = coords.size
                     }
-                    .shadow(
-                        elevation = if (isDark) 10.dp else 6.dp,
-                        shape = resolvedShape,
-                        ambientColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f),
-                        spotColor = Color.Black.copy(alpha = if (isDark) 0.40f else 0.16f)
+                    .then(
+                        if (isFullBleedDocked) {
+                            Modifier
+                        } else {
+                            Modifier.shadow(
+                                elevation = if (isDark) 10.dp else 6.dp,
+                                shape = resolvedShape,
+                                ambientColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f),
+                                spotColor = Color.Black.copy(alpha = if (isDark) 0.40f else 0.16f)
+                            )
+                        }
                     )
                     .clip(resolvedShape)
             ) {
                 if (backdrop != null && surfaceSize.width > 0 && surfaceSize.height > 0 &&
                     caps.nativeBlurReady && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 ) {
-                    val composeEffect = if (isAcrylic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && acrylicShader != null) {
-                        acrylicShader.setFloatUniform(
-                            "tintColor",
-                            fluentTint.red, fluentTint.green, fluentTint.blue, fluentTint.alpha
-                        )
-                        acrylicShader.setFloatUniform("noiseStrength", config.fluentNoiseIntensity)
-                        val blur = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
-                        val acrylic = RenderEffect.createRuntimeShaderEffect(acrylicShader, "content")
-                        RenderEffect.createChainEffect(acrylic, blur).asComposeRenderEffect()
-                    } else {
-                        RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
+                    val composeEffect = remember(isAcrylic, acrylicShader, fluentTint, config.fluentNoiseIntensity, blurPx) {
+                        if (isAcrylic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && acrylicShader != null) {
+                            acrylicShader.setFloatUniform(
+                                "tintColor",
+                                fluentTint.red, fluentTint.green, fluentTint.blue, fluentTint.alpha
+                            )
+                            acrylicShader.setFloatUniform("noiseStrength", config.fluentNoiseIntensity)
+                            val blur = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+                            val acrylic = RenderEffect.createRuntimeShaderEffect(acrylicShader, "content")
+                            RenderEffect.createChainEffect(acrylic, blur).asComposeRenderEffect()
+                        } else {
+                            RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
+                        }
                     }
 
                     Box(
@@ -295,11 +313,27 @@ fun GlassSurface(
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .border(1.dp, winUiBezel, resolvedShape)
-                )
+                if (isFullBleedDocked) {
+                    val topLineColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .drawBehind {
+                                drawLine(
+                                    color = topLineColor,
+                                    start = Offset(0f, 0f),
+                                    end = Offset(size.width, 0f),
+                                    strokeWidth = 1.dp.toPx()
+                                )
+                            }
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .border(1.dp, winUiBezel, resolvedShape)
+                    )
+                }
 
                 CompositionLocalProvider(LocalContentColor provides surfaceContentColor) {
                     content()
@@ -542,6 +576,30 @@ fun SurfaceGlassContainer(
                     ),
                 content = content
             )
+        }
+    }
+}
+
+/**
+ * Returns the ColorFilter to apply to rendered PDF / Office page bitmaps.
+ * Automatically falls back to [GlassShaders.smartDarkFallbackColorFilter] on API 33+ whenever
+ * AGSL is still initializing or failed to compile so pages never flash untinted white in Smart Dark.
+ */
+@Composable
+fun rememberPageColorFilter(pageMode: PageReadingMode): ColorFilter? {
+    val caps = LocalActiveGlass.current
+    val agslSmartDarkAvailable = remember(caps.agslReady) {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            caps.agslReady &&
+            GlassShaders.createSmartDarkRenderEffect() != null
+    }
+    return remember(pageMode, agslSmartDarkAvailable) {
+        when (pageMode) {
+            PageReadingMode.ORIGINAL -> null
+            PageReadingMode.SEPIA -> GlassShaders.sepiaColorFilter()
+            PageReadingMode.SMART_DARK ->
+                if (agslSmartDarkAvailable) null
+                else GlassShaders.smartDarkFallbackColorFilter()
         }
     }
 }

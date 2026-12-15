@@ -1,5 +1,7 @@
 package com.smokkych.glassdocs
 
+import com.smokkych.glassdocs.core.ui.AppLocaleState
+import com.smokkych.glassdocs.core.ui.loc
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -130,7 +132,13 @@ class UpdateChecker(
                 if (n < 0) break
                 total += n
                 if (total > maxBytes) {
-                    throw IllegalStateException("Ответ сервера превышает допустимый размер")
+                    throw IllegalStateException(
+                        loc(
+                            AppLocaleState.isEnglish,
+                            "Ответ сервера превышает допустимый размер",
+                            "Server response exceeds maximum allowed size"
+                        )
+                    )
                 }
                 out.write(buf, 0, n)
             }

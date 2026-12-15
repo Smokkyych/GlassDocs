@@ -2,14 +2,17 @@ package com.smokkych.glassdocs.engine.office
 
 import com.smokkych.glassdocs.core.files.DocumentFormat
 
-enum class ConversionGroup(val titleRu: String) {
-    TO_PDF("Конвертация в PDF"),
-    EDITABLE("Между форматами")
+enum class ConversionGroup(val titleRu: String, val titleEn: String) {
+    TO_PDF("Конвертация в PDF", "Convert to PDF"),
+    EDITABLE("Между форматами", "Between formats");
+
+    fun title(en: Boolean): String = if (en) titleEn else titleRu
 }
 
 data class ConversionPreset(
     val id: String,
     val title: String,
+    val titleEn: String,
     val sourceBadge: String,
     val targetBadge: String,
     val acceptedSubtitle: String,
@@ -17,13 +20,16 @@ data class ConversionPreset(
     val targetFormat: DocumentFormat,
     val group: ConversionGroup,
     val isLossy: Boolean = false
-)
+) {
+    fun localizedTitle(en: Boolean): String = if (en) titleEn else title
+}
 
 object ConversionMatrix {
     val presets: List<ConversionPreset> = listOf(
         ConversionPreset(
             id = "word_to_pdf",
             title = "Word в PDF",
+            titleEn = "Word to PDF",
             sourceBadge = "DOCX",
             targetBadge = "PDF",
             acceptedSubtitle = "DOCX, DOC, ODT, RTF",
@@ -34,6 +40,7 @@ object ConversionMatrix {
         ConversionPreset(
             id = "excel_to_pdf",
             title = "Excel в PDF",
+            titleEn = "Excel to PDF",
             sourceBadge = "XLSX",
             targetBadge = "PDF",
             acceptedSubtitle = "XLSX, XLS, ODS, CSV",
@@ -44,6 +51,7 @@ object ConversionMatrix {
         ConversionPreset(
             id = "ppt_to_pdf",
             title = "Слайды в PDF",
+            titleEn = "Slides to PDF",
             sourceBadge = "PPTX",
             targetBadge = "PDF",
             acceptedSubtitle = "PPTX, PPT, ODP",
@@ -54,6 +62,7 @@ object ConversionMatrix {
         ConversionPreset(
             id = "text_to_pdf",
             title = "Текст в PDF",
+            titleEn = "Text to PDF",
             sourceBadge = "TXT",
             targetBadge = "PDF",
             acceptedSubtitle = "TXT, MD",
@@ -64,6 +73,7 @@ object ConversionMatrix {
         ConversionPreset(
             id = "pdf_to_docx",
             title = "PDF в Word",
+            titleEn = "PDF to Word",
             sourceBadge = "PDF",
             targetBadge = "DOCX",
             acceptedSubtitle = "PDF → DOCX",
@@ -75,6 +85,7 @@ object ConversionMatrix {
         ConversionPreset(
             id = "word_to_odt",
             title = "Word в ODT",
+            titleEn = "Word to ODT",
             sourceBadge = "DOCX",
             targetBadge = "ODT",
             acceptedSubtitle = "DOCX, DOC, RTF",
@@ -85,6 +96,7 @@ object ConversionMatrix {
         ConversionPreset(
             id = "odt_rtf_to_docx",
             title = "ODT / RTF в Word",
+            titleEn = "ODT / RTF to Word",
             sourceBadge = "ODT",
             targetBadge = "DOCX",
             acceptedSubtitle = "ODT, RTF, DOC, TXT, MD",
@@ -95,6 +107,7 @@ object ConversionMatrix {
         ConversionPreset(
             id = "excel_to_csv",
             title = "Excel в CSV",
+            titleEn = "Excel to CSV",
             sourceBadge = "XLSX",
             targetBadge = "CSV",
             acceptedSubtitle = "XLSX, XLS, ODS",
@@ -106,6 +119,7 @@ object ConversionMatrix {
         ConversionPreset(
             id = "ppt_to_odp",
             title = "PPTX в ODP",
+            titleEn = "PPTX to ODP",
             sourceBadge = "PPTX",
             targetBadge = "ODP",
             acceptedSubtitle = "PPTX, PPT",
@@ -116,6 +130,7 @@ object ConversionMatrix {
         ConversionPreset(
             id = "doc_to_txt",
             title = "Документ в TXT",
+            titleEn = "Document to TXT",
             sourceBadge = "DOC",
             targetBadge = "TXT",
             acceptedSubtitle = "DOCX, DOC, ODT, RTF",

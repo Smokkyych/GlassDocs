@@ -8,18 +8,21 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -109,14 +114,16 @@ fun LiquidBottomBar(
     val density = LocalDensity.current
     val viewConfig = LocalViewConfiguration.current
 
-    val animatedPos = remember { Animatable(selectedIndex.toFloat()) }
+    val safeSelectedIndex = selectedIndex.coerceIn(0, items.lastIndex)
+
+    val animatedPos = remember { Animatable(safeSelectedIndex.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
     var isPressed by remember { mutableStateOf(false) }
-    var liveDragPos by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
+    var liveDragPos by remember { mutableFloatStateOf(safeSelectedIndex.toFloat()) }
     var liveVelocity by remember { mutableFloatStateOf(0f) }
-    var lastHapticSlot by remember { mutableIntStateOf(selectedIndex) }
+    var lastHapticSlot by remember { mutableIntStateOf(safeSelectedIndex) }
     val latestOnSelect by rememberUpdatedState(onSelect)
-    val latestSelectedIndex by rememberUpdatedState(selectedIndex)
+    val latestSelectedIndex by rememberUpdatedState(safeSelectedIndex)
 
     fun currentPosition(): Float = if (isDragging) liveDragPos else animatedPos.value
 
@@ -128,18 +135,18 @@ fun LiquidBottomBar(
         )
     }
 
-    LaunchedEffect(selectedIndex, isPressed, config.lensSpring, speed, config.navTransitionStyle) {
+    LaunchedEffect(safeSelectedIndex, isPressed, config.lensSpring, speed, config.navTransitionStyle) {
         if (!isPressed) {
             if (config.navTransitionStyle == NavTransitionStyle.NONE) {
-                animatedPos.snapTo(selectedIndex.toFloat())
+                animatedPos.snapTo(safeSelectedIndex.toFloat())
             } else {
                 animatedPos.animateTo(
-                    targetValue = selectedIndex.toFloat(),
+                    targetValue = safeSelectedIndex.toFloat(),
                     animationSpec = springSpec
                 )
             }
-            liveDragPos = selectedIndex.toFloat()
-            lastHapticSlot = selectedIndex
+            liveDragPos = safeSelectedIndex.toFloat()
+            lastHapticSlot = safeSelectedIndex
         }
     }
 
@@ -158,6 +165,7 @@ fun LiquidBottomBar(
     )
 
     val barCorner = if (isDocked) 0.dp else adaptiveBarCornerDp(config)
+    val dockedBottomInset = if (isDocked) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
     val isClassicLite = config.style == UiStyle.CLASSIC_LITE
     val isLiquidGlass = config.style == UiStyle.LIQUID_GLASS
     val caps = LocalActiveGlass.current
@@ -169,17 +177,31 @@ fun LiquidBottomBar(
 
     // Zero-overhead flat navigation bar for Classic Lite (weak devices)
     if (isClassicLite) {
+        val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
         Row(
             modifier = modifier
-                .height(config.navBarHeightDp.dp)
+                .height(config.navBarHeightDp.dp + dockedBottomInset)
                 .clip(RoundedCornerShape(barCorner))
                 .background(MaterialTheme.colorScheme.surfaceContainer)
-                .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f), RoundedCornerShape(barCorner))
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .then(
+                    if (isDocked) {
+                        Modifier.drawBehind {
+                            drawLine(
+                                color = borderColor,
+                                start = Offset(0f, 0f),
+                                end = Offset(size.width, 0f),
+                                strokeWidth = 0.75.dp.toPx()
+                            )
+                        }
+                    } else {
+                        Modifier.border(0.75.dp, borderColor, RoundedCornerShape(barCorner))
+                    }
+                )
+                .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp + dockedBottomInset),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEachIndexed { index, item ->
-                val selected = index == selectedIndex
+                val selected = index == safeSelectedIndex
                 val fg = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 val showLabel = when (config.navLabelMode) {
                     NavLabelMode.ALWAYS -> true
@@ -192,16 +214,22 @@ fun LiquidBottomBar(
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
-                        .clickable(
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = item.label
+                        }
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onSelect(index) },
+                            indication = null,
+                            onClick = { onSelect(index) }
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Icon(
                         imageVector = item.icon,
-                        contentDescription = item.label,
+                        contentDescription = null,
                         tint = fg,
                         modifier = Modifier.size(if (showLabel) 21.dp else 24.dp)
                     )
@@ -210,9 +238,10 @@ fun LiquidBottomBar(
                             text = item.label,
                             color = fg,
                             fontFamily = tabFont,
-                            fontSize = (11f * config.appFontScale).sp,
+                            fontSize = (10.5f * config.appFontScale).sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -239,8 +268,8 @@ fun LiquidBottomBar(
     // Unclipped outer BoxWithConstraints so the optical droplet pops cleanly above/below the pill bar
     BoxWithConstraints(
         modifier = modifier
-            .height(config.navBarHeightDp.dp)
-            .pointerInput(items.size, config.lensHaptics, config.lensSpring, speed, touchSlopPx) {
+            .height(config.navBarHeightDp.dp + dockedBottomInset)
+            .pointerInput(items.size, config.lensHaptics, config.lensSpring, speed, touchSlopPx, density) {
                 val maxSlot = (items.size - 1).toFloat()
 
                 awaitEachGesture {
@@ -253,89 +282,95 @@ fun LiquidBottomBar(
                     isPressed = true
                     var hasDragged = false
                     var totalDx = 0f
+                    var handedOffDrag = false
+                    var completedNormally = false
 
-                    if (downSlot != latestSelectedIndex) {
-                        scope.launch {
-                            animatedPos.animateTo(downSlot.toFloat(), animationSpec = springSpec)
+                    try {
+                        if (downSlot != latestSelectedIndex) {
+                            scope.launch {
+                                animatedPos.animateTo(downSlot.toFloat(), animationSpec = springSpec)
+                            }
                         }
-                    }
 
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                            ?: event.changes.firstOrNull()
-                            ?: break
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                                ?: event.changes.firstOrNull()
+                                ?: break
 
-                        val liveInnerWidth = (size.width.toFloat() - padHPx * 2f).coerceAtLeast(1f)
-                        val liveSlotWidth = liveInnerWidth / items.size.coerceAtLeast(1)
+                            val liveInnerWidth = (size.width.toFloat() - padHPx * 2f).coerceAtLeast(1f)
+                            val liveSlotWidth = liveInnerWidth / items.size.coerceAtLeast(1)
 
-                        if (!hasDragged && change.isConsumed && !change.pressed) {
-                            // Gesture was cancelled / intercepted by parent or system — snap back without switching tab
+                            if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                completedNormally = true
+                                val wasCancelled = change.isConsumed
+                                val finalPos = if (hasDragged) liveDragPos else downSlot.toFloat()
+                                val target = if (wasCancelled) {
+                                    latestSelectedIndex
+                                } else {
+                                    finalPos.roundToInt().coerceIn(0, items.lastIndex)
+                                }
+                                isPressed = false
+                                liveVelocity = 0f
+                                if (!wasCancelled) {
+                                    if (!hasDragged && config.lensHaptics && target != latestSelectedIndex) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    latestOnSelect(target)
+                                }
+                                if (hasDragged) {
+                                    handedOffDrag = true
+                                    scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                                        animatedPos.snapTo(finalPos)
+                                        isDragging = false
+                                        animatedPos.animateTo(target.toFloat(), animationSpec = springSpec)
+                                    }
+                                } else {
+                                    isDragging = false
+                                    scope.launch {
+                                        animatedPos.animateTo(target.toFloat(), animationSpec = springSpec)
+                                    }
+                                }
+                                break
+                            }
+
+                            val delta = change.positionChange()
+                            if (abs(delta.x) > 0.01f) {
+                                totalDx += delta.x
+                                if (!hasDragged && abs(totalDx) > touchSlopPx * 0.45f) {
+                                    hasDragged = true
+                                    isDragging = true
+                                }
+                                if (hasDragged) {
+                                    change.consume()
+                                    val targetSlot = (((change.position.x - padHPx) / liveSlotWidth) - 0.5f)
+                                        .coerceIn(0f, maxSlot)
+                                    // Pure state write — zero coroutine allocations at 120Hz touch rate!
+                                    liveDragPos = targetSlot
+                                    liveVelocity = (delta.x / liveSlotWidth * 5.5f).coerceIn(-1.4f, 1.4f)
+                                    val nearest = targetSlot.roundToInt().coerceIn(0, items.lastIndex)
+                                    if (nearest != lastHapticSlot) {
+                                        lastHapticSlot = nearest
+                                        if (config.lensHaptics) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+                                }
+                            } else if (hasDragged) {
+                                liveVelocity *= 0.65f
+                            }
+                        }
+                    } finally {
+                        isPressed = false
+                        liveVelocity = 0f
+                        if (!handedOffDrag) {
                             isDragging = false
-                            isPressed = false
-                            liveVelocity = 0f
+                        }
+                        if (!completedNormally) {
                             val revertTarget = latestSelectedIndex.toFloat()
                             scope.launch {
                                 animatedPos.animateTo(revertTarget, animationSpec = springSpec)
                             }
-                            break
-                        }
-
-                        if (change.changedToUpIgnoreConsumed() || !change.pressed) {
-                            val wasCancelledTap = !hasDragged && change.isConsumed
-                            val finalPos = if (hasDragged) liveDragPos else downSlot.toFloat()
-                            val target = if (wasCancelledTap) {
-                                latestSelectedIndex
-                            } else {
-                                finalPos.roundToInt().coerceIn(0, items.lastIndex)
-                            }
-                            isPressed = false
-                            liveVelocity = 0f
-                            if (!wasCancelledTap) {
-                                if (!hasDragged && config.lensHaptics && target != latestSelectedIndex) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                latestOnSelect(target)
-                            }
-                            if (hasDragged) {
-                                scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                    animatedPos.snapTo(finalPos)
-                                    isDragging = false
-                                    animatedPos.animateTo(target.toFloat(), animationSpec = springSpec)
-                                }
-                            } else {
-                                isDragging = false
-                                scope.launch {
-                                    animatedPos.animateTo(target.toFloat(), animationSpec = springSpec)
-                                }
-                            }
-                            break
-                        }
-
-                        val delta = change.positionChange()
-                        if (abs(delta.x) > 0.01f) {
-                            totalDx += delta.x
-                            if (!hasDragged && abs(totalDx) > touchSlopPx * 0.45f) {
-                                hasDragged = true
-                                isDragging = true
-                            }
-                            if (hasDragged) {
-                                change.consume()
-                                val targetSlot = (((change.position.x - padHPx) / liveSlotWidth) - 0.5f)
-                                    .coerceIn(0f, maxSlot)
-                                // Pure state write — zero coroutine allocations at 120Hz touch rate!
-                                liveDragPos = targetSlot
-                                liveVelocity = (delta.x / liveSlotWidth * 5.5f).coerceIn(-1.4f, 1.4f)
-                                val nearest = targetSlot.roundToInt().coerceIn(0, items.lastIndex)
-                                if (nearest != lastHapticSlot) {
-                                    lastHapticSlot = nearest
-                                    if (config.lensHaptics) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                }
-                            }
-                        } else if (hasDragged) {
-                            liveVelocity *= 0.65f
                         }
                     }
                 }
@@ -362,7 +397,7 @@ fun LiquidBottomBar(
         ) {
             if (!useGlassDroplet) {
                 val indicatorModifier = Modifier
-                    .padding(vertical = padV)
+                    .padding(top = padV, bottom = padV + dockedBottomInset)
                     .offset { IntOffset((padHPx + currentPosition() * slotWidthPx).roundToInt(), 0) }
                     .width(slotWidthDp)
                     .fillMaxHeight()
@@ -449,7 +484,7 @@ fun LiquidBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = padH, vertical = padV)
+                .padding(start = padH, end = padH, top = padV, bottom = padV + dockedBottomInset)
                 .then(if (useGlassDroplet) Modifier.layerBackdrop(tabsContentBackdrop) else Modifier)
         ) {
             items.forEachIndexed { index, item ->
@@ -489,7 +524,7 @@ fun LiquidBottomBar(
 
             Box(
                 modifier = Modifier
-                    .padding(vertical = padV)
+                    .padding(top = padV, bottom = padV + dockedBottomInset)
                     .offset { IntOffset((padHPx + currentPosition() * slotWidthPx).roundToInt(), 0) }
                     .width(slotWidthDp)
                     .fillMaxHeight()
@@ -500,10 +535,11 @@ fun LiquidBottomBar(
                             val optics = currentOptics()
                             // At rest (optics <= 0.01f): ZERO lens distortion so icons & labels stay 100% crisp & un-squashed!
                             // On touch/tap/drag: smoothly ramps into optical magnifying water-droplet refraction + chromatic dispersion.
-                            if (optics > 0.01f && caps.agslReady && size.minDimension > 4f) {
+                            if (optics > 0.01f && caps.agslReady && size.minDimension > 6f) {
                                 vibrancy()
                                 val minDim = size.minDimension
-                                val refHeight = (optics * 15.dp.toPx()).coerceIn(2f, minDim * 0.34f)
+                                val maxRefHeight = (minDim * 0.34f).coerceAtLeast(2f)
+                                val refHeight = (optics * 15.dp.toPx()).coerceIn(2f, maxRefHeight)
                                 val refAmount = (optics * 26.dp.toPx()).coerceAtMost(minDim * 0.44f)
                                 val useChromatic = optics > 0.10f && caDp > 0.1f
                                 lens(
@@ -606,7 +642,7 @@ private fun LiquidNavTabButton(
     }
 
     Column(
-        modifier = modifier.semantics {
+        modifier = modifier.semantics(mergeDescendants = true) {
             role = Role.Tab
             selected = isActive
             contentDescription = item.label
@@ -636,9 +672,10 @@ private fun LiquidNavTabButton(
                 text = item.label,
                 color = contentColor,
                 fontFamily = tabFont,
-                fontSize = (11f * appFontScale).sp,
+                fontSize = (10.5f * appFontScale).sp,
                 fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }

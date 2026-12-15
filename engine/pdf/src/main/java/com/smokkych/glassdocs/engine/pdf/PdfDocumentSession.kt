@@ -88,6 +88,7 @@ class PdfDocumentSession private constructor(
 
         mutex.withLock {
             check(!closed) { "PDF session closed" }
+            require(pageIndex in 0 until pageCount) { "PDF page index out of bounds: $pageIndex / $pageCount" }
             pageCache.get(cacheKey)?.let { if (!it.isRecycled) return@withContext it }
             val page = document.openPage(pageIndex) ?: error("Unable to open PDF page $pageIndex")
             page.use { p ->
@@ -124,6 +125,7 @@ class PdfDocumentSession private constructor(
         val widthPx = targetWidthPx.coerceIn(256, 2600)
         mutex.withLock {
             check(!closed) { "PDF session closed" }
+            require(pageIndex in 0 until pageCount) { "PDF page index out of bounds: $pageIndex / $pageCount" }
             val page = document.openPage(pageIndex) ?: error("Unable to open PDF page $pageIndex")
             page.use { p ->
                 val widthPt = p.getPageWidthPoint().coerceAtLeast(1).toFloat()
@@ -484,18 +486,24 @@ class PdfDocumentSession private constructor(
             context: Context,
             file: File,
             password: String? = null
-        ): PdfOpenResult = withContext(Dispatchers.IO) {
-            val appCtx = context.applicationContext
-            val core = PdfiumCore(appCtx)
-            val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            try {
-                val doc = if (password.isNullOrEmpty()) {
-                    core.newDocument(pfd)
-                } else {
-                    core.newDocument(pfd, password)
-                }
-                PdfOpenResult.Success(
-                    PdfDocumentSession(
+        ): PdfOpenResult {
+            var openedPfd: ParcelFileDescriptor? = null
+            var openedDoc: PdfDocument? = null
+            var createdSession: PdfDocumentSession? = null
+            return try {
+                withContext(Dispatchers.IO) {
+                    val appCtx = context.applicationContext
+                    val core = PdfiumCore(appCtx)
+                    val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                    openedPfd = pfd
+                    val doc = if (password.isNullOrEmpty()) {
+                        core.newDocument(pfd)
+                    } else {
+                        core.newDocument(pfd, password)
+                    }
+                    openedDoc = doc
+                    coroutineContext.ensureActive()
+                    val session = PdfDocumentSession(
                         appContext = appCtx,
                         file = file,
                         password = password,
@@ -503,12 +511,24 @@ class PdfDocumentSession private constructor(
                         pfd = pfd,
                         document = doc
                     )
-                )
+                    // Transfer ownership to session so cancellation during withContext handoff still closes it cleanly
+                    createdSession = session
+                    openedDoc = null
+                    openedPfd = null
+                    PdfOpenResult.Success(session)
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                createdSession?.close()
+                runCatching { openedDoc?.close() }
+                runCatching { openedPfd?.close() }
+                throw ce
             } catch (e: PdfPasswordException) {
-                runCatching { pfd.close() }
+                runCatching { openedDoc?.close() }
+                runCatching { openedPfd?.close() }
                 PdfOpenResult.PasswordRequired(wrongPassword = !password.isNullOrEmpty())
             } catch (e: IOException) {
-                runCatching { pfd.close() }
+                runCatching { openedDoc?.close() }
+                runCatching { openedPfd?.close() }
                 val msg = e.message.orEmpty()
                 if (msg.contains("password", ignoreCase = true)) {
                     PdfOpenResult.PasswordRequired(wrongPassword = !password.isNullOrEmpty())
@@ -516,7 +536,9 @@ class PdfDocumentSession private constructor(
                     throw e
                 }
             } catch (t: Throwable) {
-                runCatching { pfd.close() }
+                createdSession?.close()
+                runCatching { openedDoc?.close() }
+                runCatching { openedPfd?.close() }
                 throw t
             }
         }

@@ -61,7 +61,6 @@ import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.FormatStrikethrough
 import androidx.compose.material.icons.rounded.FormatUnderlined
 import androidx.compose.material.icons.rounded.SelectAll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -109,12 +108,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smokkych.glassdocs.core.files.suspendRunCatching
+import com.smokkych.glassdocs.core.ui.AdaptiveLoadingIndicator
 import com.smokkych.glassdocs.core.ui.AppThemeConfig
 import com.smokkych.glassdocs.core.ui.GlassShaders
 import com.smokkych.glassdocs.core.ui.GlassSurface
+import com.smokkych.glassdocs.core.ui.LocalIsEnglish
 import com.smokkych.glassdocs.core.ui.PageReadingMode
 import com.smokkych.glassdocs.core.ui.adaptiveChipCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveCornerDp
+import com.smokkych.glassdocs.core.ui.loc
 import com.smokkych.glassdocs.core.ui.pageReadingModeEffect
 import com.smokkych.glassdocs.engine.office.LokClient
 import com.smokkych.glassdocs.engine.office.LokDocumentInfo
@@ -186,14 +188,13 @@ internal fun OfficeDocumentViewport(
     onToggleHud: () -> Unit,
     onVisibleIndexChanged: (Int) -> Unit,
     onTapInDocument: (partIndex: Int, xTwips: Int, yTwips: Int, tapCount: Int) -> Unit,
-    onMoveSelectionHandle: (handleType: Int, xTwips: Int, yTwips: Int) -> Unit
+    onMoveSelectionHandle: (handleType: Int, xTwips: Int, yTwips: Int) -> Unit,
+    zoom: DocumentZoomState<String> = remember(docInfo) { DocumentZoomState() }
 ) {
     val containerWidthPx = LocalWindowInfo.current.containerSize.width
     val density = LocalDensity.current
     val baseWidthPx = (containerWidthPx - with(density) { 24.dp.toPx().toInt() })
         .coerceIn(720, 1500)
-
-    val zoom = remember(docInfo) { DocumentZoomState<String>() }
 
     // Bounded LRU cache for base band bitmaps so scrolling back & forth avoids redundant IPC + paintTile calls
     val bandCache = remember(docInfo) {
@@ -211,17 +212,10 @@ internal fun OfficeDocumentViewport(
         onDispose { bandCache.evictAll() }
     }
 
-    val colorFilter = remember(pageMode) {
-        when (pageMode) {
-            PageReadingMode.ORIGINAL -> null
-            PageReadingMode.SEPIA -> GlassShaders.sepiaColorFilter()
-            PageReadingMode.SMART_DARK ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) null
-                else GlassShaders.smartDarkFallbackColorFilter()
-        }
-    }
+    val colorFilter = com.smokkych.glassdocs.core.ui.rememberPageColorFilter(pageMode)
 
-    // Build render bands depending on Office document type
+    // Build render bands depending on Office document type (keyed only on docInfo & activePart so language toggles don't wipe cached tiles)
+    val isEn = LocalIsEnglish.current
     val bands = remember(docInfo, activePart) {
         when (docInfo.type) {
             LokDocumentType.PRESENTATION, LokDocumentType.DRAWING -> {
@@ -232,7 +226,9 @@ internal fun OfficeDocumentViewport(
                         id = "slide_$idx",
                         partIndex = idx,
                         rectTwips = LokPageRectTwips(0, 0, w, h),
-                        label = docInfo.partNames.getOrElse(idx) { "Слайд ${idx + 1}" }
+                        label = docInfo.partNames.getOrElse(idx) {
+                            loc(isEn, "Слайд ${idx + 1}", "Slide ${idx + 1}")
+                        }
                     )
                 }
             }
@@ -250,7 +246,7 @@ internal fun OfficeDocumentViewport(
                         id = "sheet_${activePart}_band_$idx",
                         partIndex = activePart,
                         rectTwips = LokPageRectTwips(0, y, docW, h),
-                        label = "Лист ${activePart + 1}"
+                        label = loc(isEn, "Лист ${activePart + 1}", "Sheet ${activePart + 1}")
                     )
                 }
             }
@@ -262,7 +258,7 @@ internal fun OfficeDocumentViewport(
                         id = "page_${activePart}_$idx",
                         partIndex = activePart,
                         rectTwips = rect,
-                        label = "Стр. ${idx + 1}"
+                        label = loc(isEn, "Стр. ${idx + 1}", "Page ${idx + 1}")
                     )
                 }
             }
@@ -276,8 +272,8 @@ internal fun OfficeDocumentViewport(
     }
 
     val topPad = when {
-        docInfo.type == LokDocumentType.SPREADSHEET && !oneHandMode -> 124.dp
-        oneHandMode -> 16.dp
+        docInfo.type == LokDocumentType.SPREADSHEET && (!oneHandMode || isEditing) -> 124.dp
+        oneHandMode && !isEditing -> 16.dp
         else -> 80.dp
     }
 
@@ -428,7 +424,8 @@ private fun OfficeScreenHiResOverlay(
                     zoom.offsetX.roundToInt(),
                     zoom.offsetY.roundToInt(),
                     listState.firstVisibleItemIndex,
-                    listState.firstVisibleItemScrollOffset
+                    listState.firstVisibleItemScrollOffset,
+                    zoom.layoutGeneration
                 )
             }
         }
@@ -916,7 +913,7 @@ private fun OfficeBandCard(
             )
         } else {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                AdaptiveLoadingIndicator(size = 24.dp, strokeWidth = 2.dp)
             }
         }
     }
@@ -1026,7 +1023,7 @@ internal fun OfficeEditToolbar(
                 ) {
                     if (inputText.isEmpty()) {
                         Text(
-                            text = if (hasSelection) "Заменить выделенное..." else "Тап — курсор • 2× тап — выделить",
+                            text = if (hasSelection) loc("Заменить...", "Replace...") else loc("Введите текст...", "Type text..."),
                             style = MaterialTheme.typography.bodySmall,
                             color = fg.copy(alpha = 0.58f),
                             maxLines = 1,
@@ -1052,7 +1049,7 @@ internal fun OfficeEditToolbar(
 
                 ViewerActionIconButton(
                     icon = Icons.AutoMirrored.Rounded.Send,
-                    contentDescription = "Вставить текст",
+                    contentDescription = loc("Вставить текст", "Insert text"),
                     config = config,
                     isDarkSurface = isDarkSurface,
                     fg = if (inputText.isNotEmpty()) MaterialTheme.colorScheme.onPrimary else fg.copy(alpha = 0.4f),
@@ -1091,16 +1088,17 @@ internal fun OfficeEditToolbar(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val isEn = LocalIsEnglish.current
                 val buttons: List<Triple<String, ImageVector, String>> = listOf(
-                    Triple(".uno:Bold", Icons.Rounded.FormatBold, "Жирный"),
-                    Triple(".uno:Italic", Icons.Rounded.FormatItalic, "Курсив"),
-                    Triple(".uno:Underline", Icons.Rounded.FormatUnderlined, "Подчёркнутый"),
-                    Triple(".uno:Strikeout", Icons.Rounded.FormatStrikethrough, "Зачёркнутый"),
-                    Triple(".uno:LeftPara", Icons.AutoMirrored.Rounded.FormatAlignLeft, "По левому краю"),
-                    Triple(".uno:CenterPara", Icons.Rounded.FormatAlignCenter, "По центру"),
-                    Triple(".uno:RightPara", Icons.AutoMirrored.Rounded.FormatAlignRight, "По правому краю"),
-                    Triple(".uno:DefaultBullet", Icons.AutoMirrored.Rounded.FormatListBulleted, "Маркированный список"),
-                    Triple(".uno:DefaultNumbering", Icons.Rounded.FormatListNumbered, "Нумерованный список")
+                    Triple(".uno:Bold", Icons.Rounded.FormatBold, loc(isEn, "Жирный", "Bold")),
+                    Triple(".uno:Italic", Icons.Rounded.FormatItalic, loc(isEn, "Курсив", "Italic")),
+                    Triple(".uno:Underline", Icons.Rounded.FormatUnderlined, loc(isEn, "Подчёркнутый", "Underline")),
+                    Triple(".uno:Strikeout", Icons.Rounded.FormatStrikethrough, loc(isEn, "Зачёркнутый", "Strikethrough")),
+                    Triple(".uno:LeftPara", Icons.AutoMirrored.Rounded.FormatAlignLeft, loc(isEn, "По левому краю", "Align left")),
+                    Triple(".uno:CenterPara", Icons.Rounded.FormatAlignCenter, loc(isEn, "По центру", "Align center")),
+                    Triple(".uno:RightPara", Icons.AutoMirrored.Rounded.FormatAlignRight, loc(isEn, "По правому краю", "Align right")),
+                    Triple(".uno:DefaultBullet", Icons.AutoMirrored.Rounded.FormatListBulleted, loc(isEn, "Список", "Bullets")),
+                    Triple(".uno:DefaultNumbering", Icons.Rounded.FormatListNumbered, loc(isEn, "Нумерация", "Numbering"))
                 )
                 buttons.forEach { (cmd, icon, desc) ->
                     val isActive = unoStates[cmd].equals("true", ignoreCase = true)
@@ -1116,7 +1114,7 @@ internal fun OfficeEditToolbar(
                 }
                 ViewerActionIconButton(
                     icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                    contentDescription = "Курсор влево",
+                    contentDescription = loc(isEn, "Курсор влево", "Cursor left"),
                     config = config,
                     isDarkSurface = isDarkSurface,
                     fg = fg,
@@ -1124,7 +1122,7 @@ internal fun OfficeEditToolbar(
                 )
                 ViewerActionIconButton(
                     icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = "Курсор вправо",
+                    contentDescription = loc(isEn, "Курсор вправо", "Cursor right"),
                     config = config,
                     isDarkSurface = isDarkSurface,
                     fg = fg,
@@ -1132,7 +1130,7 @@ internal fun OfficeEditToolbar(
                 )
                 ViewerActionIconButton(
                     icon = Icons.Rounded.SelectAll,
-                    contentDescription = "Выделить всё",
+                    contentDescription = loc(isEn, "Выделить всё", "Select all"),
                     config = config,
                     isDarkSurface = isDarkSurface,
                     fg = fg,
@@ -1140,7 +1138,7 @@ internal fun OfficeEditToolbar(
                 )
                 ViewerActionIconButton(
                     icon = Icons.Rounded.ContentCopy,
-                    contentDescription = "Копировать выделенное",
+                    contentDescription = loc(isEn, "Копировать выделенное", "Copy selection"),
                     config = config,
                     isDarkSurface = isDarkSurface,
                     fg = if (hasSelection) MaterialTheme.colorScheme.onPrimary else fg,
@@ -1163,6 +1161,7 @@ internal fun OfficePresentationOverlay(
     renderMutex: Mutex,
     onExit: () -> Unit
 ) {
+    val isEn = LocalIsEnglish.current
     var slideIndex by remember { mutableIntStateOf(initialSlide.coerceIn(0, (docInfo.partsCount - 1).coerceAtLeast(0))) }
     var hudShown by remember { mutableStateOf(true) }
     var slideBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -1237,13 +1236,13 @@ internal fun OfficePresentationOverlay(
         if (bmp != null && !bmp.isRecycled) {
             Image(
                 bitmap = bmp.asImageBitmap(),
-                contentDescription = "Слайд ${slideIndex + 1}",
+                contentDescription = loc(isEn, "Слайд ${slideIndex + 1}", "Slide ${slideIndex + 1}"),
                 contentScale = ContentScale.Fit,
                 filterQuality = FilterQuality.High,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            CircularProgressIndicator(
+            AdaptiveLoadingIndicator(
                 color = Color.White,
                 modifier = Modifier.align(Alignment.Center)
             )
@@ -1276,13 +1275,13 @@ internal fun OfficePresentationOverlay(
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Предыдущий",
+                        contentDescription = loc(isEn, "Предыдущий", "Previous"),
                         tint = if (slideIndex > 0) Color.White else Color.White.copy(alpha = 0.3f)
                     )
                 }
 
                 Text(
-                    text = "Слайд ${slideIndex + 1} / ${docInfo.partsCount}",
+                    text = "${loc(isEn, "Слайд", "Slide")} ${slideIndex + 1} / ${docInfo.partsCount}",
                     color = Color.White,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
@@ -1297,7 +1296,7 @@ internal fun OfficePresentationOverlay(
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = "Следующий",
+                        contentDescription = loc(isEn, "Следующий", "Next"),
                         tint = if (slideIndex < docInfo.partsCount - 1) Color.White else Color.White.copy(alpha = 0.3f)
                     )
                 }
@@ -1314,7 +1313,7 @@ internal fun OfficePresentationOverlay(
                 ) {
                     Icon(
                         Icons.Rounded.Close,
-                        contentDescription = "Выйти из презентации",
+                        contentDescription = loc(isEn, "Выйти", "Exit presentation"),
                         tint = Color.White,
                         modifier = Modifier.size(18.dp)
                     )

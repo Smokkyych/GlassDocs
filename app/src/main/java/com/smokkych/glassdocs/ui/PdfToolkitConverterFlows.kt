@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,7 +54,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,15 +76,20 @@ import com.smokkych.glassdocs.core.files.DocumentItem
 import com.smokkych.glassdocs.core.files.DocumentSource
 import com.smokkych.glassdocs.core.files.FileRepository
 import com.smokkych.glassdocs.core.files.FileSafetyUtils
+import com.smokkych.glassdocs.core.files.mergeLibraryDocuments
 import com.smokkych.glassdocs.core.files.suspendRunCatching
+import com.smokkych.glassdocs.core.ui.AdaptiveLinearProgressIndicator
+import com.smokkych.glassdocs.core.ui.AdaptiveLoadingIndicator
 import com.smokkych.glassdocs.core.ui.AdaptiveSectionCard
 import com.smokkych.glassdocs.core.ui.AdaptiveTextField
+import com.smokkych.glassdocs.core.ui.LocalIsEnglish
 import com.smokkych.glassdocs.core.ui.LocalModalHost
 import com.smokkych.glassdocs.core.ui.LocalThemeConfig
 import com.smokkych.glassdocs.core.ui.SurfaceGlassContainer
 import com.smokkych.glassdocs.core.ui.adaptiveChipCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveGroupedItems
+import com.smokkych.glassdocs.core.ui.loc
 import com.smokkych.glassdocs.engine.pdf.PdfImageExportFormat
 import com.smokkych.glassdocs.engine.pdf.PdfToolkit
 import kotlinx.coroutines.Dispatchers
@@ -94,48 +101,61 @@ import java.io.FileInputStream
 enum class PdfToolkitTool(
     val id: String,
     val title: String,
+    val titleEn: String,
     val sourceBadge: String,
     val targetBadge: String,
     val subtitle: String,
+    val subtitleEn: String,
     val sourceColor: Color,
     val targetColor: Color
 ) {
     IMAGES_TO_PDF(
         id = "img_to_pdf",
         title = "Фото в PDF",
+        titleEn = "Images to PDF",
         sourceBadge = "IMG",
         targetBadge = "PDF",
         subtitle = "JPG, PNG, WebP → PDF",
+        subtitleEn = "JPG, PNG, WebP → PDF",
         sourceColor = Color(0xFF8B5CF6),
         targetColor = Color(0xFFDC2626)
     ),
     PDF_TO_IMAGES(
         id = "pdf_to_img",
         title = "PDF в фото",
+        titleEn = "PDF to Images",
         sourceBadge = "PDF",
         targetBadge = "IMG",
         subtitle = "Страницы в PNG / JPG",
+        subtitleEn = "Pages to PNG / JPG",
         sourceColor = Color(0xFFDC2626),
         targetColor = Color(0xFF8B5CF6)
     ),
     MERGE_PDF(
         id = "merge_pdf",
         title = "Склейка PDF",
+        titleEn = "Merge PDF",
         sourceBadge = "PDF+",
         targetBadge = "PDF",
         subtitle = "Объединить 2+ файла",
+        subtitleEn = "Combine 2+ files",
         sourceColor = Color(0xFFEA580C),
         targetColor = Color(0xFFDC2626)
     ),
     SPLIT_PDF(
         id = "split_pdf",
-        title = "Расклейка PDF",
+        title = "Разделение PDF",
+        titleEn = "Split PDF",
         sourceBadge = "PDF",
         targetBadge = "1,2…",
         subtitle = "Извлечь или разбить",
+        subtitleEn = "Extract or split pages",
         sourceColor = Color(0xFFDC2626),
         targetColor = Color(0xFF0EA5E9)
-    )
+    );
+
+    fun title(en: Boolean): String = if (en) titleEn else title
+    fun subtitle(en: Boolean): String = if (en) subtitleEn else subtitle
 }
 
 @Composable
@@ -145,6 +165,7 @@ internal fun PdfToolkitPresetCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isEn = LocalIsEnglish.current
     SurfaceGlassContainer(
         shape = RoundedCornerShape(cornerRadius),
         lightweight = true,
@@ -194,7 +215,7 @@ internal fun PdfToolkitPresetCard(
                 }
             }
             Text(
-                text = tool.title,
+                text = tool.title(isEn),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -202,7 +223,7 @@ internal fun PdfToolkitPresetCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = tool.subtitle,
+                text = tool.subtitle(isEn),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -223,6 +244,7 @@ internal fun PdfToolkitStepScreen(
 ) {
     val context = LocalContext.current
     val config = LocalThemeConfig.current
+    val isEn = LocalIsEnglish.current
     val scope = rememberCoroutineScope()
     val recents by container.fileRepository.recents.collectAsState()
     val scanned by container.fileRepository.scannedFiles.collectAsState()
@@ -234,34 +256,125 @@ internal fun PdfToolkitStepScreen(
     val cardCorner = adaptiveCornerDp(config)
     val chipCorner = adaptiveChipCornerDp(config)
 
-    var searchQuery by remember(tool) { mutableStateOf("") }
+    var searchQuery by rememberSaveable(tool.id) { mutableStateOf("") }
     var isBusy by remember(tool) { mutableStateOf(false) }
     var busyLabel by remember(tool) { mutableStateOf<String?>(null) }
     var errorMsg by remember(tool) { mutableStateOf<String?>(null) }
     var statusMsg by remember(tool) { mutableStateOf<String?>(null) }
 
     // Single PDF result (for Images->PDF, Merge PDF, Split-Extract PDF)
-    var singlePdfResult by remember(tool) { mutableStateOf<Pair<File, String>?>(null) }
+    var singlePdfResult by rememberSaveable(
+        tool.id,
+        stateSaver = listSaver(
+            save = { pair -> pair?.let { listOf(it.first.absolutePath, it.second) } ?: emptyList() },
+            restore = { saved ->
+                if (saved.size == 2) File(saved[0]).takeIf { it.exists() }?.let { it to saved[1] } else null
+            }
+        )
+    ) { mutableStateOf<Pair<File, String>?>(null) }
+
     // Multi-image result (for PDF->Images)
-    var exportedImages by remember(tool) { mutableStateOf<List<File>>(emptyList()) }
-    var exportedImgAlbum by remember(tool) { mutableStateOf("PDF") }
+    var exportedImages by rememberSaveable(
+        tool.id,
+        stateSaver = listSaver(
+            save = { list -> list.map { it.absolutePath } },
+            restore = { paths -> paths.map(::File).filter { it.exists() } }
+        )
+    ) { mutableStateOf<List<File>>(emptyList()) }
+    var exportedImgAlbum by rememberSaveable(tool.id) { mutableStateOf("PDF") }
+
     // Multi-PDF result (for Split by 1 page)
-    var splitPdfFiles by remember(tool) { mutableStateOf<List<File>>(emptyList()) }
+    var splitPdfFiles by rememberSaveable(
+        tool.id,
+        stateSaver = listSaver(
+            save = { list -> list.map { it.absolutePath } },
+            restore = { paths -> paths.map(::File).filter { it.exists() } }
+        )
+    ) { mutableStateOf<List<File>>(emptyList()) }
 
-    // Tool-specific inputs
-    val selectedImages = remember(tool) { mutableStateListOf<Pair<Uri, String>>() }
-    var fitToA4 by remember(tool) { mutableStateOf(false) }
+    fun encodeDocItem(item: DocumentItem): List<String> = listOf(
+        item.id,
+        item.source.rawId,
+        item.displayName,
+        item.format.name,
+        item.sizeBytes.toString(),
+        item.lastModifiedMs.toString(),
+        item.originLabel
+    )
 
-    var nextMergeUid by remember(tool) { mutableLongStateOf(1L) }
-    val mergeQueue = remember(tool) { mutableStateListOf<Pair<Long, DocumentItem>>() }
+    fun decodeDocItem(fields: List<String>, offset: Int): DocumentItem? {
+        if (offset + 6 >= fields.size) return null
+        val fmt = runCatching { DocumentFormat.valueOf(fields[offset + 3]) }.getOrDefault(DocumentFormat.PDF)
+        return DocumentItem(
+            id = fields[offset],
+            source = DocumentSource.parse(fields[offset + 1]),
+            displayName = fields[offset + 2],
+            format = fmt,
+            sizeBytes = fields[offset + 4].toLongOrNull() ?: 0L,
+            lastModifiedMs = fields[offset + 5].toLongOrNull() ?: 0L,
+            originLabel = fields[offset + 6]
+        )
+    }
 
-    var selectedSourcePdf by remember(tool) { mutableStateOf<DocumentItem?>(null) }
+    // Tool-specific inputs (all preserved across rotation)
+    val selectedImages = rememberSaveable(
+        tool.id,
+        saver = listSaver(
+            save = { list -> list.flatMap { listOf(it.first.toString(), it.second) } },
+            restore = { flat ->
+                mutableStateListOf<Pair<Uri, String>>().apply {
+                    var i = 0
+                    while (i + 1 < flat.size) {
+                        add(flat[i].toUri() to flat[i + 1])
+                        i += 2
+                    }
+                }
+            }
+        )
+    ) { mutableStateListOf<Pair<Uri, String>>() }
+    var fitToA4 by rememberSaveable(tool.id) { mutableStateOf(false) }
+
+    var nextMergeUid by rememberSaveable(tool.id) { mutableLongStateOf(1L) }
+    val mergeQueue = rememberSaveable(
+        tool.id,
+        saver = listSaver(
+            save = { list -> list.flatMap { (uid, doc) -> listOf(uid.toString()) + encodeDocItem(doc) } },
+            restore = { flat ->
+                mutableStateListOf<Pair<Long, DocumentItem>>().apply {
+                    var i = 0
+                    while (i + 7 < flat.size) {
+                        val uid = flat[i].toLongOrNull() ?: (i.toLong() + 1L)
+                        decodeDocItem(flat, i + 1)?.let { add(uid to it) }
+                        i += 8
+                    }
+                }
+            }
+        )
+    ) { mutableStateListOf<Pair<Long, DocumentItem>>() }
+
+    var selectedSourcePdf by rememberSaveable(
+        tool.id,
+        stateSaver = listSaver(
+            save = { doc -> doc?.let(::encodeDocItem) ?: emptyList() },
+            restore = { fields -> decodeDocItem(fields, 0) }
+        )
+    ) { mutableStateOf<DocumentItem?>(null) }
     var sourcePdfPageCount by remember(tool) { mutableIntStateOf(0) }
     var sourcePdfLoadFailed by remember(tool) { mutableStateOf(false) }
-    var imgFormat by remember(tool) { mutableStateOf(PdfImageExportFormat.PNG) }
-    var highQualityImg by remember(tool) { mutableStateOf(false) }
-    var pageRangeSpec by remember(tool) { mutableStateOf("") }
-    var splitEveryPage by remember(tool) { mutableStateOf(false) }
+    var imgFormat by rememberSaveable(tool.id) { mutableStateOf(PdfImageExportFormat.PNG) }
+    var highQualityImg by rememberSaveable(tool.id) { mutableStateOf(false) }
+    var pageRangeSpec by rememberSaveable(tool.id) { mutableStateOf("") }
+    var splitEveryPage by rememberSaveable(tool.id) { mutableStateOf(false) }
+
+    fun selectSourcePdf(doc: DocumentItem?) {
+        selectedSourcePdf = doc
+        errorMsg = null
+        statusMsg = null
+        singlePdfResult = null
+        exportedImages = emptyList()
+        splitPdfFiles = emptyList()
+        pageRangeSpec = ""
+    }
 
     // Load page count when a PDF is chosen for PDF->IMG or SPLIT
     LaunchedEffect(selectedSourcePdf?.id) {
@@ -282,15 +395,19 @@ internal fun PdfToolkitStepScreen(
                 sourcePdfPageCount = count
                 if (count <= 0) {
                     sourcePdfLoadFailed = true
-                    errorMsg = "PDF не содержит страниц"
+                    errorMsg = loc(isEn, "PDF не содержит страниц", "PDF has no pages")
                 }
             }.onFailure { err ->
                 sourcePdfLoadFailed = true
                 val msg = err.localizedMessage.orEmpty()
                 errorMsg = if (msg.contains("password", ignoreCase = true) || msg.contains("decrypt", ignoreCase = true)) {
-                    "Этот PDF защищён паролем — обработка зашифрованных PDF в инструменте не поддерживается"
+                    loc(
+                        isEn,
+                        "Этот PDF защищён паролем",
+                        "This PDF is password-protected"
+                    )
                 } else {
-                    msg.ifBlank { "Не удалось прочитать PDF-файл" }
+                    msg.ifBlank { loc(isEn, "Не удалось прочитать PDF", "Failed to read PDF") }
                 }
             }
         } finally {
@@ -303,12 +420,10 @@ internal fun PdfToolkitStepScreen(
     }
 
     val pdfCandidates = remember(recents, scanned, searchQuery) {
-        val map = linkedMapOf<String, DocumentItem>()
-        recents.forEach { if (it.format == DocumentFormat.PDF) map[it.id] = it }
-        scanned.forEach { if (it.format == DocumentFormat.PDF && !map.containsKey(it.id)) map[it.id] = it }
+        val merged = mergeLibraryDocuments(recents, scanned).filter { it.format == DocumentFormat.PDF }
         val q = searchQuery.trim()
-        if (q.isEmpty()) map.values.toList()
-        else map.values.filter { it.displayName.contains(q, ignoreCase = true) }
+        if (q.isEmpty()) merged
+        else merged.filter { it.displayName.contains(q, ignoreCase = true) }
     }
 
     val saveSinglePdfContract = remember { PersistableCreateDocument("application/pdf") }
@@ -326,13 +441,13 @@ internal fun PdfToolkitStepScreen(
                                 inp.copyTo(out)
                                 out.flush()
                             }
-                        } ?: error("Не удалось открыть файл для записи")
+                        } ?: error(loc(isEn, "Не удалось открыть файл для записи", "Unable to open file for writing"))
                     }
                     val resolved = container.fileRepository.resolveDocumentFromUri(targetUri, persistPermission = true)
                     container.fileRepository.recordOpened(resolved)
-                    statusMsg = "Сохранено: ${resolved.displayName}"
+                    statusMsg = loc(isEn, "Сохранено: ${resolved.displayName}", "Saved: ${resolved.displayName}")
                 }.onFailure { err ->
-                    errorMsg = err.localizedMessage ?: "Не удалось сохранить PDF"
+                    errorMsg = err.localizedMessage ?: loc(isEn, "Не удалось сохранить PDF", "Failed to save PDF")
                 }
             }
         }
@@ -345,7 +460,7 @@ internal fun PdfToolkitStepScreen(
         if (treeUri != null && splitPdfFiles.isNotEmpty()) {
             scope.launch {
                 isBusy = true
-                busyLabel = "Сохранение ${splitPdfFiles.size} файлов..."
+                busyLabel = loc(isEn, "Сохранение ${splitPdfFiles.size} файлов...", "Saving ${splitPdfFiles.size} files...")
                 errorMsg = null
                 statusMsg = null
                 try {
@@ -378,12 +493,16 @@ internal fun PdfToolkitStepScreen(
                             ok
                         }
                         if (savedCount == 0) {
-                            errorMsg = "Не удалось сохранить ни одного файла в выбранную папку"
+                            errorMsg = loc(isEn, "Не удалось сохранить файлы", "Failed to save files")
                         } else {
-                            statusMsg = "Сохранено $savedCount из ${splitPdfFiles.size} PDF-файлов в выбранную папку"
+                            statusMsg = loc(
+                                isEn,
+                                "Сохранено $savedCount из ${splitPdfFiles.size} файлов",
+                                "Saved $savedCount of ${splitPdfFiles.size} files"
+                            )
                         }
                     }.onFailure { err ->
-                        errorMsg = err.localizedMessage ?: "Не удалось сохранить файлы в папку"
+                        errorMsg = err.localizedMessage ?: loc(isEn, "Не удалось сохранить файлы", "Failed to save files")
                     }
                 } finally {
                     isBusy = false
@@ -411,7 +530,7 @@ internal fun PdfToolkitStepScreen(
                     errorMsg = null
                     singlePdfResult = null
                 }.onFailure { err ->
-                    errorMsg = err.localizedMessage ?: "Не удалось добавить изображения"
+                    errorMsg = err.localizedMessage ?: loc(isEn, "Не удалось добавить изображения", "Failed to add images")
                 }
             }
         }
@@ -434,13 +553,13 @@ internal fun PdfToolkitStepScreen(
                     added
                 }.onSuccess { added ->
                     if (added == 0) {
-                        errorMsg = "Среди выбранных файлов нет PDF"
+                        errorMsg = loc(isEn, "Среди выбранных файлов нет PDF", "No PDF files selected")
                     } else {
                         errorMsg = null
                         singlePdfResult = null
                     }
                 }.onFailure { err ->
-                    errorMsg = err.localizedMessage ?: "Не удалось открыть выбранные PDF"
+                    errorMsg = err.localizedMessage ?: loc(isEn, "Не удалось открыть выбранные PDF", "Failed to open selected PDFs")
                 }
             }
         }
@@ -455,15 +574,17 @@ internal fun PdfToolkitStepScreen(
                 suspendRunCatching {
                     container.fileRepository.resolveDocumentFromUri(uri, persistPermission = true)
                 }.onSuccess { doc ->
-                    selectedSourcePdf = doc
-                    errorMsg = null
-                    statusMsg = null
-                    singlePdfResult = null
-                    exportedImages = emptyList()
-                    splitPdfFiles = emptyList()
-                    pageRangeSpec = ""
+                    if (doc.format != DocumentFormat.PDF) {
+                        errorMsg = loc(
+                            isEn,
+                            "Выберите PDF-файл (выбран ${doc.badgeLabel()})",
+                            "Please select a PDF file (selected ${doc.badgeLabel()})"
+                        )
+                    } else {
+                        selectSourcePdf(doc)
+                    }
                 }.onFailure { err ->
-                    errorMsg = err.localizedMessage ?: "Не удалось открыть выбранный PDF"
+                    errorMsg = err.localizedMessage ?: loc(isEn, "Не удалось открыть PDF", "Failed to open PDF")
                 }
             }
         }
@@ -498,7 +619,7 @@ internal fun PdfToolkitStepScreen(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Назад",
+                            contentDescription = loc("Назад", "Back"),
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(20.dp)
                         )
@@ -506,7 +627,7 @@ internal fun PdfToolkitStepScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = tool.title,
+                        text = tool.title(isEn),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
@@ -514,7 +635,7 @@ internal fun PdfToolkitStepScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = tool.subtitle,
+                        text = tool.subtitle(isEn),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -529,16 +650,19 @@ internal fun PdfToolkitStepScreen(
             item(key = "tk_status") {
                 AdaptiveSectionCard {
                     if (isBusy) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.2.dp)
-                            Text(
-                                text = busyLabel ?: "Обработка...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                AdaptiveLoadingIndicator(size = 20.dp, strokeWidth = 2.2.dp)
+                                Text(
+                                    text = busyLabel ?: loc("Обработка...", "Processing..."),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            AdaptiveLinearProgressIndicator()
                         }
                     }
 
@@ -568,7 +692,7 @@ internal fun PdfToolkitStepScreen(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "$summary • ${formatSize(file.length())}",
+                                    text = "$summary • ${formatSize(file.length(), isEn)}",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -587,7 +711,7 @@ internal fun PdfToolkitStepScreen(
                                 ) {
                                     Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Сохранить", fontSize = 13.sp)
+                                    Text(loc("Сохранить", "Save"), fontSize = 13.sp)
                                 }
                                 FilledTonalButton(
                                     onClick = {
@@ -599,7 +723,7 @@ internal fun PdfToolkitStepScreen(
                                             format = DocumentFormat.PDF,
                                             sizeBytes = file.length(),
                                             lastModifiedMs = file.lastModified(),
-                                            originLabel = "PDF-инструмент"
+                                            originLabel = "PDF"
                                         )
                                         onOpenDocument(doc)
                                     },
@@ -608,7 +732,7 @@ internal fun PdfToolkitStepScreen(
                                 ) {
                                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Открыть", fontSize = 13.sp)
+                                    Text(loc("Открыть", "Open"), fontSize = 13.sp)
                                 }
                             }
                         }
@@ -632,7 +756,11 @@ internal fun PdfToolkitStepScreen(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "Готово изображений: ${exportedImages.size} (${imgFormat.label})",
+                                    text = loc(
+                                        isEn,
+                                        "Изображений: ${exportedImages.size} (${imgFormat.label})",
+                                        "Images: ${exportedImages.size} (${imgFormat.label})"
+                                    ),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -645,7 +773,7 @@ internal fun PdfToolkitStepScreen(
                                 onClick = {
                                     scope.launch {
                                         isBusy = true
-                                        busyLabel = "Сохранение в Галерею..."
+                                        busyLabel = loc(isEn, "Сохранение в Галерею...", "Saving to Gallery...")
                                         errorMsg = null
                                         statusMsg = null
                                         try {
@@ -657,12 +785,17 @@ internal fun PdfToolkitStepScreen(
                                                     format = imgFormat
                                                 )
                                                 if (count == 0) {
-                                                    errorMsg = "Не удалось сохранить изображения в Галерею"
+                                                    errorMsg = loc(isEn, "Не удалось сохранить в Галерею", "Failed to save to Gallery")
                                                 } else {
-                                                    statusMsg = "Сохранено в Галерею: $count шт. (Pictures/GlassDocs/$exportedImgAlbum)"
+                                                    statusMsg = loc(
+                                                        isEn,
+                                                        "Сохранено в Галерею: $count (Pictures/GlassDocs/$exportedImgAlbum)",
+                                                        "Saved to Gallery: $count (Pictures/GlassDocs/$exportedImgAlbum)"
+                                                    )
                                                 }
                                             }.onFailure { err ->
-                                                errorMsg = err.localizedMessage ?: "Не удалось сохранить в Галерею"
+                                                errorMsg = err.localizedMessage
+                                                    ?: loc(isEn, "Не удалось сохранить в Галерею", "Failed to save to Gallery")
                                             }
                                         } finally {
                                             isBusy = false
@@ -673,7 +806,7 @@ internal fun PdfToolkitStepScreen(
                             ) {
                                 Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Сохранить все в Галерею (${exportedImages.size})")
+                                Text(loc(isEn, "В Галерею (${exportedImages.size})", "Save to Gallery (${exportedImages.size})"))
                             }
                         }
                     }
@@ -688,7 +821,11 @@ internal fun PdfToolkitStepScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Разбито на ${splitPdfFiles.size} отдельных PDF",
+                                text = loc(
+                                    isEn,
+                                    "Готово файлов: ${splitPdfFiles.size}",
+                                    "Created ${splitPdfFiles.size} PDF files"
+                                ),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
@@ -701,7 +838,7 @@ internal fun PdfToolkitStepScreen(
                             ) {
                                 Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Сохранить все в папку (SAF)")
+                                Text(loc("Сохранить в папку", "Save all to folder"))
                             }
                         }
                     }
@@ -727,13 +864,13 @@ internal fun PdfToolkitStepScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ToolkitOptionChip(
-                                label = "Без полей (по фото)",
+                                label = loc("По фото", "Fit image"),
                                 selected = !fitToA4,
                                 corner = chipCorner,
                                 onClick = { fitToA4 = false }
                             )
                             ToolkitOptionChip(
-                                label = "Лист A4",
+                                label = loc("Лист A4", "A4 page"),
                                 selected = fitToA4,
                                 corner = chipCorner,
                                 onClick = { fitToA4 = true }
@@ -752,7 +889,10 @@ internal fun PdfToolkitStepScreen(
                             ) {
                                 Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (selectedImages.isEmpty()) "Выбрать фото" else "+ Ещё фото")
+                                Text(
+                                    if (selectedImages.isEmpty()) loc("Выбрать фото", "Pick images")
+                                    else loc("+ Ещё", "+ More")
+                                )
                             }
                             if (selectedImages.isNotEmpty()) {
                                 Button(
@@ -760,9 +900,15 @@ internal fun PdfToolkitStepScreen(
                                     shape = RoundedCornerShape(chipCorner),
                                     modifier = Modifier.weight(1f),
                                     onClick = {
+                                        val imagesSnapshot = selectedImages.toList()
+                                        if (imagesSnapshot.isEmpty()) return@Button
                                         scope.launch {
                                             isBusy = true
-                                            busyLabel = "Сборка PDF из ${selectedImages.size} фото..."
+                                            busyLabel = loc(
+                                                isEn,
+                                                "Сборка PDF (${imagesSnapshot.size})...",
+                                                "Building PDF (${imagesSnapshot.size})..."
+                                            )
                                             errorMsg = null
                                             statusMsg = null
                                             singlePdfResult = null
@@ -772,13 +918,18 @@ internal fun PdfToolkitStepScreen(
                                                     val outFile = File(outDir, "images_${System.currentTimeMillis() % 100000}.pdf")
                                                     val pages = PdfToolkit.imagesToPdf(
                                                         context = context,
-                                                        imageUris = selectedImages.map { it.first },
+                                                        imageUris = imagesSnapshot.map { it.first },
                                                         outputFile = outFile,
                                                         fitToA4 = fitToA4
                                                     )
-                                                    singlePdfResult = outFile to "Создан PDF ($pages стр.)"
+                                                    singlePdfResult = outFile to loc(
+                                                        isEn,
+                                                        "Создан PDF ($pages стр.)",
+                                                        "Created PDF ($pages p.)"
+                                                    )
                                                 }.onFailure { err ->
-                                                    errorMsg = err.localizedMessage ?: "Ошибка создания PDF"
+                                                    errorMsg = err.localizedMessage
+                                                        ?: loc(isEn, "Ошибка создания PDF", "Failed to create PDF")
                                                 }
                                             } finally {
                                                 isBusy = false
@@ -787,7 +938,7 @@ internal fun PdfToolkitStepScreen(
                                         }
                                     }
                                 ) {
-                                    Text("Создать PDF (${selectedImages.size})")
+                                    Text(loc(isEn, "Создать (${selectedImages.size})", "Create (${selectedImages.size})"))
                                 }
                             }
                         }
@@ -798,7 +949,11 @@ internal fun PdfToolkitStepScreen(
                     item(key = "img_empty") {
                         AdaptiveSectionCard {
                             Text(
-                                text = "Выберите одно или несколько изображений (JPG, PNG, WebP). Можно поменять их порядок стрелками ↑ / ↓ перед сборкой в PDF.",
+                                text = loc(
+                                    isEn,
+                                    "Выберите изображения (JPG, PNG, WebP) и задайте порядок.",
+                                    "Select images (JPG, PNG, WebP) and arrange their order."
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -807,7 +962,7 @@ internal fun PdfToolkitStepScreen(
                 } else {
                     item(key = "img_list_label") {
                         Text(
-                            text = "Порядок страниц (${selectedImages.size})",
+                            text = loc(isEn, "Страницы (${selectedImages.size})", "Pages (${selectedImages.size})"),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -821,19 +976,20 @@ internal fun PdfToolkitStepScreen(
                             badge = "${idx + 1}",
                             badgeColor = tool.sourceColor,
                             corner = cardCorner,
+                            enabled = !isBusy,
                             onMoveUp = {
-                                if (idx > 0) {
+                                if (!isBusy && idx > 0) {
                                     val moved = selectedImages.removeAt(idx)
                                     selectedImages.add(idx - 1, moved)
                                 }
                             },
                             onMoveDown = {
-                                if (idx < selectedImages.lastIndex) {
+                                if (!isBusy && idx < selectedImages.lastIndex) {
                                     val moved = selectedImages.removeAt(idx)
                                     selectedImages.add(idx + 1, moved)
                                 }
                             },
-                            onRemove = { selectedImages.removeAt(idx) }
+                            onRemove = { if (!isBusy && idx in selectedImages.indices) selectedImages.removeAt(idx) }
                         )
                     }
                 }
@@ -844,9 +1000,9 @@ internal fun PdfToolkitStepScreen(
                     AdaptiveSectionCard {
                         Text(
                             text = if (mergeQueue.isEmpty()) {
-                                "Выберите минимум 2 PDF-файла из списка ниже или через кнопку SAF."
+                                loc(isEn, "Выберите от 2 PDF-файлов.", "Select at least 2 PDF files.")
                             } else {
-                                "Выбрано для склейки: ${mergeQueue.size}"
+                                loc(isEn, "Выбрано: ${mergeQueue.size}", "Selected: ${mergeQueue.size}")
                             },
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
@@ -863,30 +1019,32 @@ internal fun PdfToolkitStepScreen(
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Из файлов (SAF)", maxLines = 1)
+                                Text(loc("С устройства", "From device"), maxLines = 1)
                             }
                             Button(
                                 enabled = mergeQueue.size >= 2 && !isBusy,
                                 shape = RoundedCornerShape(chipCorner),
                                 modifier = Modifier.weight(1f),
                                 onClick = {
+                                    val queueSnapshot = mergeQueue.toList()
+                                    if (queueSnapshot.size < 2) return@Button
                                     scope.launch {
                                         isBusy = true
-                                        busyLabel = "Склейка ${mergeQueue.size} PDF..."
+                                        busyLabel = loc(isEn, "Склейка ${queueSnapshot.size} PDF...", "Merging ${queueSnapshot.size} PDFs...")
                                         errorMsg = null
                                         statusMsg = null
                                         singlePdfResult = null
                                         val tempHashes = mutableListOf<String>()
                                         try {
                                             suspendRunCatching {
-                                                val localFiles = mergeQueue.map { (_, doc) ->
+                                                val localFiles = queueSnapshot.map { (_, doc) ->
                                                     val ws = container.workspaceManager.openEphemeralWorkspace(doc)
                                                     tempHashes.add(ws.docHash)
                                                     ws.workingFile
                                                 }
                                                 val outDir = File(context.cacheDir, "converted").apply { mkdirs() }
                                                 val firstBase = FileSafetyUtils.sanitizeBaseName(
-                                                    mergeQueue.first().second.displayName,
+                                                    queueSnapshot.first().second.displayName,
                                                     "merged"
                                                 )
                                                 val outFile = FileSafetyUtils.safeChildFile(
@@ -895,9 +1053,14 @@ internal fun PdfToolkitStepScreen(
                                                     "merged.pdf"
                                                 )
                                                 val totalPages = PdfToolkit.mergePdfs(context, localFiles, outFile)
-                                                singlePdfResult = outFile to "Склеено: ${mergeQueue.size} файла ($totalPages стр.)"
+                                                singlePdfResult = outFile to loc(
+                                                    isEn,
+                                                    "Склеено: ${queueSnapshot.size} ($totalPages стр.)",
+                                                    "Merged ${queueSnapshot.size} files ($totalPages p.)"
+                                                )
                                             }.onFailure { err ->
-                                                errorMsg = err.localizedMessage ?: "Ошибка склейки PDF"
+                                                errorMsg = err.localizedMessage
+                                                    ?: loc(isEn, "Ошибка склейки PDF", "Failed to merge PDFs")
                                             }
                                         } finally {
                                             if (tempHashes.isNotEmpty()) {
@@ -912,7 +1075,7 @@ internal fun PdfToolkitStepScreen(
                                     }
                                 }
                             ) {
-                                Text("Склеить (${mergeQueue.size})", maxLines = 1)
+                                Text(loc(isEn, "Склеить (${mergeQueue.size})", "Merge (${mergeQueue.size})"), maxLines = 1)
                             }
                         }
                     }
@@ -928,19 +1091,20 @@ internal fun PdfToolkitStepScreen(
                             badge = "${idx + 1}",
                             badgeColor = tool.sourceColor,
                             corner = cardCorner,
+                            enabled = !isBusy,
                             onMoveUp = {
-                                if (idx > 0) {
+                                if (!isBusy && idx > 0) {
                                     val moved = mergeQueue.removeAt(idx)
                                     mergeQueue.add(idx - 1, moved)
                                 }
                             },
                             onMoveDown = {
-                                if (idx < mergeQueue.lastIndex) {
+                                if (!isBusy && idx < mergeQueue.lastIndex) {
                                     val moved = mergeQueue.removeAt(idx)
                                     mergeQueue.add(idx + 1, moved)
                                 }
                             },
-                            onRemove = { mergeQueue.removeAt(idx) }
+                            onRemove = { if (!isBusy && idx in mergeQueue.indices) mergeQueue.removeAt(idx) }
                         )
                     }
                 }
@@ -948,7 +1112,7 @@ internal fun PdfToolkitStepScreen(
                 item(key = "merge_search") {
                     ToolkitSearchBar(
                         query = searchQuery,
-                        placeholder = "Поиск PDF-файлов для добавления...",
+                        placeholder = loc("Поиск PDF...", "Search PDFs..."),
                         corner = chipCorner,
                         onQueryChange = { searchQuery = it }
                     )
@@ -957,7 +1121,7 @@ internal fun PdfToolkitStepScreen(
                 if (pdfCandidates.isNotEmpty()) {
                     item(key = "merge_cand_hdr") {
                         Text(
-                            text = "Нажмите на PDF, чтобы добавить в очередь (${pdfCandidates.size})",
+                            text = loc(isEn, "Добавить из списка (${pdfCandidates.size})", "Tap to add (${pdfCandidates.size})"),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -970,8 +1134,8 @@ internal fun PdfToolkitStepScreen(
                         val inQueueIdx = mergeQueue.indexOfFirst { it.second.id == item.id }
                         DocumentRowContent(
                             item = item,
-                            folderBadge = if (inQueueIdx >= 0) "В очереди #${inQueueIdx + 1}" else null,
-                            onClick = { mergeQueue.add(nextMergeUid++ to item) },
+                            folderBadge = if (inQueueIdx >= 0) "#${inQueueIdx + 1}" else null,
+                            onClick = { if (!isBusy) mergeQueue.add(nextMergeUid++ to item) },
                             onToggleFavorite = { scope.launch { container.fileRepository.toggleFavorite(item) } }
                         )
                     }
@@ -999,18 +1163,17 @@ internal fun PdfToolkitStepScreen(
                                     )
                                     if (sourcePdfPageCount > 0) {
                                         Text(
-                                            text = "Всего страниц: $sourcePdfPageCount",
+                                            text = loc(isEn, "Страниц: $sourcePdfPageCount", "Pages: $sourcePdfPageCount"),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
-                                IconButton(onClick = {
-                                    selectedSourcePdf = null
-                                    exportedImages = emptyList()
-                                    statusMsg = null
-                                }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Сменить файл")
+                                IconButton(
+                                    enabled = !isBusy,
+                                    onClick = { selectSourcePdf(null) }
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = loc("Сменить файл", "Change file"))
                                 }
                             }
 
@@ -1033,7 +1196,7 @@ internal fun PdfToolkitStepScreen(
                                     onClick = { highQualityImg = false }
                                 )
                                 ToolkitOptionChip(
-                                    label = "250 DPI (чётче)",
+                                    label = "250 DPI",
                                     selected = highQualityImg,
                                     corner = chipCorner,
                                     onClick = { highQualityImg = true }
@@ -1043,7 +1206,7 @@ internal fun PdfToolkitStepScreen(
                             AdaptiveTextField(
                                 value = pageRangeSpec,
                                 onValueChange = { pageRangeSpec = it },
-                                placeholder = "Страницы: пусто = все, или 1-3, 5"
+                                placeholder = loc("Страницы: пусто = все, или 1-3, 5", "Pages: blank = all, or 1-3, 5")
                             )
 
                             Button(
@@ -1053,7 +1216,7 @@ internal fun PdfToolkitStepScreen(
                                 onClick = {
                                     scope.launch {
                                         isBusy = true
-                                        busyLabel = "Рендер страниц PDF в ${imgFormat.label}..."
+                                        busyLabel = loc(isEn, "Экспорт в ${imgFormat.label}...", "Exporting to ${imgFormat.label}...")
                                         errorMsg = null
                                         statusMsg = null
                                         exportedImages = emptyList()
@@ -1064,13 +1227,13 @@ internal fun PdfToolkitStepScreen(
                                                 tempWsHash = ws.docHash
                                                 val total = if (sourcePdfPageCount > 0) sourcePdfPageCount
                                                     else PdfToolkit.readPageCount(context, ws.workingFile)
-                                                require(total > 0) { "PDF не содержит страниц" }
+                                                require(total > 0) { loc(isEn, "PDF не содержит страниц", "PDF has no pages") }
                                                 val indices: List<Int>? = if (pageRangeSpec.isBlank()) {
                                                     null
                                                 } else {
                                                     PdfToolkit.parsePageRanges(pageRangeSpec, total).also { parsed ->
                                                         require(parsed.isNotEmpty()) {
-                                                            "Некорректный диапазон страниц (доступно 1–$total)"
+                                                            loc(isEn, "Некорректный диапазон (1–$total)", "Invalid range (1–$total)")
                                                         }
                                                     }
                                                 }
@@ -1088,7 +1251,8 @@ internal fun PdfToolkitStepScreen(
                                                 exportedImgAlbum = base
                                                 exportedImages = files
                                             }.onFailure { err ->
-                                                errorMsg = err.localizedMessage ?: "Ошибка экспорта страниц"
+                                                errorMsg = err.localizedMessage
+                                                    ?: loc(isEn, "Ошибка экспорта страниц", "Failed to export pages")
                                             }
                                         } finally {
                                             tempWsHash?.let { hash ->
@@ -1102,7 +1266,7 @@ internal fun PdfToolkitStepScreen(
                                     }
                                 }
                             ) {
-                                Text("Конвертировать в ${imgFormat.label}")
+                                Text(loc(isEn, "Экспорт в ${imgFormat.label}", "Export to ${imgFormat.label}"))
                             }
                         }
                     }
@@ -1110,7 +1274,7 @@ internal fun PdfToolkitStepScreen(
                     item(key = "p2i_search") {
                         ToolkitSearchBar(
                             query = searchQuery,
-                            placeholder = "Поиск PDF-файла...",
+                            placeholder = loc("Поиск PDF...", "Search PDFs..."),
                             corner = chipCorner,
                             onQueryChange = { searchQuery = it }
                         )
@@ -1123,13 +1287,13 @@ internal fun PdfToolkitStepScreen(
                         ) {
                             Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Выбрать PDF с устройства (SAF)")
+                            Text(loc("Выбрать с устройства", "Pick from device"))
                         }
                     }
                     if (pdfCandidates.isNotEmpty()) {
                         item(key = "p2i_hdr") {
                             Text(
-                                text = "Недавние и найденные PDF (${pdfCandidates.size})",
+                                text = "PDF (${pdfCandidates.size})",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1141,7 +1305,7 @@ internal fun PdfToolkitStepScreen(
                         ) { item, _ ->
                             DocumentRowContent(
                                 item = item,
-                                onClick = { selectedSourcePdf = item },
+                                onClick = { selectSourcePdf(item) },
                                 onToggleFavorite = { scope.launch { container.fileRepository.toggleFavorite(item) } }
                             )
                         }
@@ -1170,19 +1334,17 @@ internal fun PdfToolkitStepScreen(
                                     )
                                     if (sourcePdfPageCount > 0) {
                                         Text(
-                                            text = "Всего страниц: $sourcePdfPageCount",
+                                            text = loc(isEn, "Страниц: $sourcePdfPageCount", "Pages: $sourcePdfPageCount"),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
-                                IconButton(onClick = {
-                                    selectedSourcePdf = null
-                                    singlePdfResult = null
-                                    splitPdfFiles = emptyList()
-                                    statusMsg = null
-                                }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Сменить файл")
+                                IconButton(
+                                    enabled = !isBusy,
+                                    onClick = { selectSourcePdf(null) }
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = loc("Сменить файл", "Change file"))
                                 }
                             }
 
@@ -1191,13 +1353,13 @@ internal fun PdfToolkitStepScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 ToolkitOptionChip(
-                                    label = "Извлечь диапазон",
+                                    label = loc("Диапазон", "Range"),
                                     selected = !splitEveryPage,
                                     corner = chipCorner,
                                     onClick = { splitEveryPage = false }
                                 )
                                 ToolkitOptionChip(
-                                    label = "По 1 странице",
+                                    label = loc("По 1 странице", "Every page"),
                                     selected = splitEveryPage,
                                     corner = chipCorner,
                                     onClick = { splitEveryPage = true }
@@ -1208,7 +1370,11 @@ internal fun PdfToolkitStepScreen(
                                 AdaptiveTextField(
                                     value = pageRangeSpec,
                                     onValueChange = { pageRangeSpec = it },
-                                    placeholder = "Например: 1-3, 5 (из ${sourcePdfPageCount.coerceAtLeast(1)})"
+                                    placeholder = loc(
+                                        isEn,
+                                        "Например: 1-3, 5 (из ${sourcePdfPageCount.coerceAtLeast(1)})",
+                                        "e.g. 1-3, 5 (of ${sourcePdfPageCount.coerceAtLeast(1)})"
+                                    )
                                 )
                                 if (sourcePdfPageCount >= 2) {
                                     val mid = sourcePdfPageCount / 2
@@ -1229,7 +1395,7 @@ internal fun PdfToolkitStepScreen(
                                             onClick = { pageRangeSpec = "${mid + 1}-$sourcePdfPageCount" }
                                         )
                                         ToolkitOptionChip(
-                                            label = "Нечётные",
+                                            label = loc("Нечётные", "Odd"),
                                             selected = false,
                                             corner = chipCorner,
                                             onClick = {
@@ -1237,7 +1403,7 @@ internal fun PdfToolkitStepScreen(
                                             }
                                         )
                                         ToolkitOptionChip(
-                                            label = "Чётные",
+                                            label = loc("Чётные", "Even"),
                                             selected = false,
                                             corner = chipCorner,
                                             onClick = {
@@ -1255,7 +1421,8 @@ internal fun PdfToolkitStepScreen(
                                 onClick = {
                                     scope.launch {
                                         isBusy = true
-                                        busyLabel = if (splitEveryPage) "Разбивка по страницам..." else "Извлечение страниц..."
+                                        busyLabel = if (splitEveryPage) loc(isEn, "Разделение...", "Splitting...")
+                                            else loc(isEn, "Извлечение...", "Extracting...")
                                         errorMsg = null
                                         statusMsg = null
                                         singlePdfResult = null
@@ -1277,10 +1444,10 @@ internal fun PdfToolkitStepScreen(
                                                 } else {
                                                     val total = if (sourcePdfPageCount > 0) sourcePdfPageCount
                                                         else PdfToolkit.readPageCount(context, ws.workingFile)
-                                                    require(total > 0) { "PDF не содержит страниц" }
+                                                    require(total > 0) { loc(isEn, "PDF не содержит страниц", "PDF has no pages") }
                                                     val indices = PdfToolkit.parsePageRanges(pageRangeSpec, total)
                                                     require(indices.isNotEmpty()) {
-                                                        "Некорректный диапазон страниц (доступно 1–$total)"
+                                                        loc(isEn, "Некорректный диапазон (1–$total)", "Invalid range (1–$total)")
                                                     }
                                                     val outDir = File(context.cacheDir, "converted").apply { mkdirs() }
                                                     val outFile = FileSafetyUtils.safeChildFile(
@@ -1294,10 +1461,15 @@ internal fun PdfToolkitStepScreen(
                                                         outputFile = outFile,
                                                         pageIndicesZeroBased = indices
                                                     )
-                                                    singlePdfResult = outFile to "Извлечено страниц: $count"
+                                                    singlePdfResult = outFile to loc(
+                                                        isEn,
+                                                        "Извлечено страниц: $count",
+                                                        "Extracted $count pages"
+                                                    )
                                                 }
                                             }.onFailure { err ->
-                                                errorMsg = err.localizedMessage ?: "Ошибка расклейки PDF"
+                                                errorMsg = err.localizedMessage
+                                                    ?: loc(isEn, "Ошибка разделения PDF", "Failed to split PDF")
                                             }
                                         } finally {
                                             tempWsHash?.let { hash ->
@@ -1311,7 +1483,10 @@ internal fun PdfToolkitStepScreen(
                                     }
                                 }
                             ) {
-                                Text(if (splitEveryPage) "Разбить на отдельные PDF" else "Извлечь выбранные страницы")
+                                Text(
+                                    if (splitEveryPage) loc("Разбить по страницам", "Split all pages")
+                                    else loc("Извлечь страницы", "Extract pages")
+                                )
                             }
                         }
                     }
@@ -1319,7 +1494,7 @@ internal fun PdfToolkitStepScreen(
                     item(key = "split_search") {
                         ToolkitSearchBar(
                             query = searchQuery,
-                            placeholder = "Поиск PDF для расклейки...",
+                            placeholder = loc("Поиск PDF...", "Search PDFs..."),
                             corner = chipCorner,
                             onQueryChange = { searchQuery = it }
                         )
@@ -1332,13 +1507,13 @@ internal fun PdfToolkitStepScreen(
                         ) {
                             Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Выбрать PDF с устройства (SAF)")
+                            Text(loc("Выбрать с устройства", "Pick from device"))
                         }
                     }
                     if (pdfCandidates.isNotEmpty()) {
                         item(key = "split_hdr") {
                             Text(
-                                text = "Недавние и найденные PDF (${pdfCandidates.size})",
+                                text = "PDF (${pdfCandidates.size})",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1350,7 +1525,7 @@ internal fun PdfToolkitStepScreen(
                         ) { item, _ ->
                             DocumentRowContent(
                                 item = item,
-                                onClick = { selectedSourcePdf = item },
+                                onClick = { selectSourcePdf(item) },
                                 onToggleFavorite = { scope.launch { container.fileRepository.toggleFavorite(item) } }
                             )
                         }
@@ -1415,7 +1590,7 @@ private fun ToolkitSearchBar(
                 ) {
                     Icon(
                         Icons.Rounded.Close,
-                        contentDescription = "Очистить",
+                        contentDescription = loc("Очистить", "Clear"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
@@ -1460,6 +1635,7 @@ private fun ReorderableQueueRow(
     badge: String,
     badgeColor: Color,
     corner: Dp,
+    enabled: Boolean = true,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemove: () -> Unit
@@ -1501,25 +1677,26 @@ private fun ReorderableQueueRow(
             )
             IconButton(
                 onClick = onMoveUp,
-                enabled = index > 0,
+                enabled = enabled && index > 0,
                 modifier = Modifier.size(32.dp)
             ) {
-                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Выше", modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = loc("Выше", "Move up"), modifier = Modifier.size(18.dp))
             }
             IconButton(
                 onClick = onMoveDown,
-                enabled = index < total - 1,
+                enabled = enabled && index < total - 1,
                 modifier = Modifier.size(32.dp)
             ) {
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Ниже", modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = loc("Ниже", "Move down"), modifier = Modifier.size(18.dp))
             }
             IconButton(
                 onClick = onRemove,
+                enabled = enabled,
                 modifier = Modifier.size(32.dp)
             ) {
                 Icon(
                     Icons.Rounded.Close,
-                    contentDescription = "Убрать",
+                    contentDescription = loc("Убрать", "Remove"),
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(17.dp)
                 )

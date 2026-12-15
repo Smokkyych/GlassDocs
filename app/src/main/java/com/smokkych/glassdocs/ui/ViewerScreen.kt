@@ -20,15 +20,19 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,21 +51,20 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.SaveAs
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -89,6 +92,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
@@ -96,11 +100,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -108,7 +115,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.smokkych.glassdocs.AppContainer
 import com.smokkych.glassdocs.MainNavViewModel
-import com.smokkych.glassdocs.R
 import com.smokkych.glassdocs.ViewerRetainedState
 import com.smokkych.glassdocs.core.files.DocumentCategory
 import com.smokkych.glassdocs.core.files.DocumentFormat
@@ -120,13 +126,17 @@ import com.smokkych.glassdocs.core.files.OpenedWorkspace
 import com.smokkych.glassdocs.core.files.SaveResult
 import com.smokkych.glassdocs.core.files.suspendRunCatching
 import com.smokkych.glassdocs.core.ui.AdaptiveDialog
+import com.smokkych.glassdocs.core.ui.AdaptiveLinearProgressIndicator
+import com.smokkych.glassdocs.core.ui.AdaptiveLoadingIndicator
 import com.smokkych.glassdocs.core.ui.AdaptiveModalHostState
 import com.smokkych.glassdocs.core.ui.AdaptiveModalOverlay
+import com.smokkych.glassdocs.core.ui.AdaptiveSwitch
 import com.smokkych.glassdocs.core.ui.AppThemeConfig
 import com.smokkych.glassdocs.core.ui.DocumentFont
 import com.smokkych.glassdocs.core.ui.GlassSurface
 import com.smokkych.glassdocs.core.ui.LocalCustomFontManager
 import com.smokkych.glassdocs.core.ui.LocalGlassBackdrop
+import com.smokkych.glassdocs.core.ui.LocalIsEnglish
 import com.smokkych.glassdocs.core.ui.LocalModalHost
 import com.smokkych.glassdocs.core.ui.NavTransitionStyle
 import com.smokkych.glassdocs.core.ui.PageReadingMode
@@ -134,8 +144,10 @@ import com.smokkych.glassdocs.core.ui.UiStyle
 import com.smokkych.glassdocs.core.ui.adaptiveBarCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveChipCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveCornerDp
+import com.smokkych.glassdocs.core.ui.adaptiveMorphingChipCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveStyleIconShape
 import com.smokkych.glassdocs.core.ui.glassRoot
+import com.smokkych.glassdocs.core.ui.loc
 import com.smokkych.glassdocs.core.ui.rememberGlassBackdrop
 import com.smokkych.glassdocs.engine.office.LokConversionResult
 import com.smokkych.glassdocs.engine.office.LokDocumentInfo
@@ -158,6 +170,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 import java.io.File
@@ -176,6 +189,7 @@ fun ViewerScreen(
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
+    val isEn = LocalIsEnglish.current
     val themeConfig by container.themeRepository.config.collectAsState()
     val recentsList by container.fileRepository.recents.collectAsState()
     val scannedList by container.fileRepository.scannedFiles.collectAsState()
@@ -200,6 +214,11 @@ fun ViewerScreen(
     val viewerBackdrop = rememberGlassBackdrop()
     val viewerModalHost = remember { AdaptiveModalHostState() }
     val officeRenderMutex = remember(document.id) { Mutex() }
+    val pdfEditMutex = remember(document.id) { Mutex() }
+    val textVScrollState = rememberScrollState()
+    val textHScrollState = rememberScrollState()
+    val largeTextListState = rememberLazyListState()
+    val largeTextHScrollState = rememberScrollState()
 
     var workspace by remember(document.id) { mutableStateOf<OpenedWorkspace?>(null) }
     var loadError by remember(document.id) { mutableStateOf<String?>(null) }
@@ -218,6 +237,12 @@ fun ViewerScreen(
     var largeTextChunkIndex by remember(document.id) { mutableIntStateOf(retained?.largeTextChunkIndex ?: 0) }
     var largeTextChunkCount by remember(document.id) { mutableIntStateOf(1) }
     var largeTextChunkLines by remember(document.id) { mutableStateOf<List<String>>(emptyList()) }
+    var textSearchVisible by remember(document.id) { mutableStateOf(false) }
+    var textSearchQuery by remember(document.id) { mutableStateOf("") }
+    var textSearchLoading by remember(document.id) { mutableStateOf(false) }
+    var textSearchMatches by remember(document.id) { mutableStateOf<List<IntRange>>(emptyList()) }
+    var largeTextMatches by remember(document.id) { mutableStateOf<List<Pair<Int, IntRange>>>(emptyList()) }
+    var textActiveMatchIdx by remember(document.id) { mutableIntStateOf(0) }
     val undoStack = remember(document.id) { mutableStateListOf<String>() }
     val redoStack = remember(document.id) { mutableStateListOf<String>() }
 
@@ -244,8 +269,12 @@ fun ViewerScreen(
     var pdfActiveTool by remember(document.id) { mutableStateOf(PdfAnnotationTool.NONE) }
     var pdfActiveColor by remember(document.id) { mutableStateOf(PdfAnnotationColor.YELLOW) }
     var pdfTextSelection by remember(document.id) { mutableStateOf<PdfTextSelection?>(null) }
-    var pdfPendingInkPage by remember(document.id) { mutableStateOf<Int?>(null) }
-    val pdfPendingInkStrokes = remember(document.id) { mutableStateListOf<PdfInkStroke>() }
+    var pdfPendingInkPage by remember(document.id) { mutableStateOf<Int?>(retained?.pdfPendingInkPage) }
+    val pdfPendingInkStrokes = remember(document.id) {
+        mutableStateListOf<PdfInkStroke>().apply {
+            retained?.pdfPendingInkStrokes?.let(::addAll)
+        }
+    }
     var pdfPendingNoteTarget by remember(document.id) { mutableStateOf<Triple<Int, Float, Float>?>(null) }
     var pdfSelectedNote by remember(document.id) { mutableStateOf<PdfNoteItem?>(null) }
     var pdfAnnotBusy by remember(document.id) { mutableStateOf(false) }
@@ -253,6 +282,7 @@ fun ViewerScreen(
     val pdfListState = rememberLazyListState(
         initialFirstVisibleItemIndex = (retained?.currentPdfPage ?: document.lastPage).coerceAtLeast(0)
     )
+    val pdfZoomState = remember(document.id) { DocumentZoomState<Int>() }
 
     // Office (:doc_engine) state
     var lokAvailable by remember(document.id) { mutableStateOf<Boolean?>(null) }
@@ -272,6 +302,7 @@ fun ViewerScreen(
     val officeListState = rememberLazyListState(
         initialFirstVisibleItemIndex = (retained?.officeVisibleIndex ?: document.lastPage).coerceAtLeast(0)
     )
+    val officeZoomState = remember(document.id) { DocumentZoomState<String>() }
 
     val openPdfWithPassword: suspend (OpenedWorkspace, String?) -> Unit = { ws, pwd ->
         when (val result = PdfDocumentSession.open(context, ws.workingFile, pwd)) {
@@ -354,9 +385,92 @@ fun ViewerScreen(
                 }.onSuccess { replacement ->
                     onReplaceDocument(replacement)
                 }.onFailure { err ->
-                    snackbarHostState.showSnackbar(err.localizedMessage ?: "Не удалось открыть выбранный файл")
+                    snackbarHostState.showSnackbar(err.localizedMessage ?: loc(isEn, "Не удалось открыть выбранный файл", "Failed to open selected file"))
                 }
             }
+        }
+    }
+
+    // Helper: serialize PDFBox writes under pdfEditMutex so rapid edits / saves never drop or race
+    val runPdfEditSuspend: suspend (String, suspend (OpenedWorkspace, PdfDocumentSession) -> Boolean) -> Boolean = { successMsg, action ->
+        val ws = workspace
+        val session = pdfSession
+        if (ws != null && session != null) {
+            pdfEditMutex.withLock {
+                pdfAnnotBusy = true
+                try {
+                    val result = suspendRunCatching {
+                        val changed = action(ws, session)
+                        if (changed) {
+                            session.reload()
+                            pdfSessionVersion++
+                            pdfNotes = PdfAnnotationEditor.readNotes(context, ws.workingFile, session.password)
+                            isDirty = true
+                            snackbarHostState.showSnackbar(successMsg)
+                        }
+                        changed
+                    }
+                    result.onFailure { err ->
+                        snackbarHostState.showSnackbar(
+                            err.localizedMessage ?: loc(isEn, "Не удалось сохранить аннотацию", "Failed to save annotation")
+                        )
+                    }
+                    result.isSuccess
+                } finally {
+                    pdfAnnotBusy = false
+                }
+            }
+        } else {
+            false
+        }
+    }
+
+    val applyPdfEdit: (String, suspend (OpenedWorkspace, PdfDocumentSession) -> Boolean) -> Unit = { successMsg, action ->
+        scope.launch {
+            runPdfEditSuspend(successMsg, action)
+        }
+    }
+
+    val commitInkStrokesSuspend: suspend (Int, List<PdfInkStroke>) -> Boolean = { targetPage, strokes ->
+        if (strokes.isEmpty()) {
+            true
+        } else {
+            runPdfEditSuspend(loc(isEn, "Рисунок сохранён", "Drawing saved")) { ws, session ->
+                PdfAnnotationEditor.addInk(
+                    context = context,
+                    file = ws.workingFile,
+                    password = session.password,
+                    pageIndex = targetPage,
+                    strokes = strokes
+                )
+                true
+            }
+        }
+    }
+
+    val commitPendingInkSuspend: suspend () -> Boolean = {
+        val targetPage = pdfPendingInkPage
+        val strokes = pdfPendingInkStrokes.toList()
+        if (targetPage != null && strokes.isNotEmpty() && workspace != null && pdfSession != null) {
+            pdfPendingInkStrokes.clear()
+            pdfPendingInkPage = null
+            val ok = commitInkStrokesSuspend(targetPage, strokes)
+            if (!ok) {
+                // Restore strokes if committing failed so user drawing is never silently lost
+                if (pdfPendingInkStrokes.isEmpty()) {
+                    pdfPendingInkPage = targetPage
+                    pdfPendingInkStrokes.addAll(strokes)
+                }
+            }
+            ok
+        } else {
+            true
+        }
+    }
+
+    val commitPendingInkIfAny: () -> Unit = {
+        if (pdfPendingInkPage != null && pdfPendingInkStrokes.isNotEmpty()) {
+            scope.launch { commitPendingInkSuspend() }
         }
     }
 
@@ -370,13 +484,17 @@ fun ViewerScreen(
                 suspendRunCatching {
                     container.fileRepository.persistUriPermission(targetUri)
                     when {
+                        document.format == DocumentFormat.PDF -> {
+                            val ok = commitPendingInkSuspend()
+                            if (!ok) return@launch
+                        }
                         document.format.isTextEditable && !isLargeTextFile -> {
                             withContext(Dispatchers.IO) { ws.workingFile.writeText(textContent) }
                         }
                         document.format.isOffice && officeDocInfo != null -> {
                             val ok = flushOfficeToWorkingFile(ws)
                             if (!ok) {
-                                snackbarHostState.showSnackbar("Не удалось сохранить изменения через LibreOfficeKit")
+                                snackbarHostState.showSnackbar(loc(isEn, "Не удалось сохранить документ", "Failed to save document"))
                                 return@launch
                             }
                         }
@@ -384,13 +502,13 @@ fun ViewerScreen(
                     when (val res = container.workspaceManager.saveAs(ws, targetUri)) {
                         is SaveResult.Saved -> {
                             isDirty = false
-                            snackbarHostState.showSnackbar("Сохранено в новый файл")
+                            snackbarHostState.showSnackbar(loc(isEn, "Сохранено в новый файл", "Saved to new file"))
                         }
                         is SaveResult.Error -> snackbarHostState.showSnackbar(res.message)
                         SaveResult.ReadOnlyNeedsSaveAs -> Unit
                     }
                 }.onFailure { err ->
-                    snackbarHostState.showSnackbar(err.localizedMessage ?: "Не удалось сохранить файл")
+                    snackbarHostState.showSnackbar(err.localizedMessage ?: loc(isEn, "Не удалось сохранить файл", "Failed to save file"))
                 }
             }
         }
@@ -407,19 +525,30 @@ fun ViewerScreen(
         pdfNotes = emptyList()
         pdfSearchMatches = emptyList()
         pdfTextSelection = null
-        pdfPendingInkStrokes.clear()
-        pdfPendingInkPage = null
+        if (retained == null) {
+            pdfPendingInkStrokes.clear()
+            pdfPendingInkPage = null
+        }
         officeDocInfo = null
         officePasswordRequired = false
         officeWrongPassword = false
         officePresentationMode = false
+        textSearchVisible = false
+        textSearchQuery = ""
+        textSearchMatches = emptyList()
+        largeTextMatches = emptyList()
+        textActiveMatchIdx = 0
 
         if (document.format == DocumentFormat.UNKNOWN) {
-            loadError = "Формат файла «${document.displayName}» не поддерживается для просмотра."
+            loadError = loc(isEn, "Формат файла «${document.displayName}» не поддерживается.", "Unsupported file format: ${document.displayName}")
             return@LaunchedEffect
         }
 
         suspendRunCatching {
+            // Wait for any in-flight rotation flush/backup/LOK close before opening the workspace
+            navViewModel.pendingRotationBackupJob?.join()
+            navViewModel.pendingRotationBackupJob = null
+
             val ws = container.workspaceManager.openWorkspace(document)
             // If returning from a config change with an active draft backup, restore workingFile silently
             val retainedState = retained
@@ -471,15 +600,15 @@ fun ViewerScreen(
                     }
                 }
                 else -> {
-                    loadError = "Формат файла «${document.displayName}» не поддерживается для просмотра."
+                    loadError = loc(isEn, "Формат файла «${document.displayName}» не поддерживается.", "Unsupported file format: ${document.displayName}")
                 }
             }
         }.onFailure { err ->
             if (err is SecurityException || err.message?.contains("Permission Denial", ignoreCase = true) == true) {
                 isPermissionDenied = true
-                loadError = "Доступ к этому файлу истёк после перезапуска приложения (временное разрешение SAF)."
+                loadError = loc(isEn, "Доступ к этому файлу истёк.", "Access to this file has expired.")
             } else {
-                loadError = err.localizedMessage ?: "Не удалось открыть файл"
+                loadError = err.localizedMessage ?: loc(isEn, "Не удалось открыть файл", "Failed to open file")
             }
         }
     }
@@ -538,50 +667,32 @@ fun ViewerScreen(
         }
     }
 
-    // Helper: write annotation via PDFBox, reload PDFium session and refresh notes
-    val applyPdfEdit: (String, suspend (OpenedWorkspace, PdfDocumentSession) -> Boolean) -> Unit = { successMsg, action ->
-        val ws = workspace
-        val session = pdfSession
-        if (ws != null && session != null && !pdfAnnotBusy) {
-            scope.launch {
-                pdfAnnotBusy = true
-                try {
-                    suspendRunCatching {
-                        val changed = action(ws, session)
-                        if (changed) {
-                            session.reload()
-                            pdfSessionVersion++
-                            pdfNotes = PdfAnnotationEditor.readNotes(context, ws.workingFile, session.password)
-                            isDirty = true
-                            snackbarHostState.showSnackbar(successMsg)
-                        }
-                    }.onFailure { err ->
-                        snackbarHostState.showSnackbar(err.localizedMessage ?: "Не удалось сохранить аннотацию")
-                    }
-                } finally {
-                    pdfAnnotBusy = false
-                }
-            }
+    // Debounced in-file text / JSON / log / code search
+    LaunchedEffect(textSearchVisible, textSearchQuery, textContent, isLargeTextFile, largeTextChunkLines) {
+        if (!document.format.isTextEditable || !textSearchVisible || textSearchQuery.isBlank()) {
+            textSearchMatches = emptyList()
+            largeTextMatches = emptyList()
+            textActiveMatchIdx = 0
+            textSearchLoading = false
+            return@LaunchedEffect
         }
-    }
-
-    val commitPendingInkIfAny: () -> Unit = {
-        val targetPage = pdfPendingInkPage
-        val strokes = pdfPendingInkStrokes.toList()
-        if (targetPage != null && strokes.isNotEmpty()) {
-            pdfPendingInkStrokes.clear()
-            pdfPendingInkPage = null
-            applyPdfEdit("Рисунок сохранён в PDF") { ws, session ->
-                PdfAnnotationEditor.addInk(
-                    context = context,
-                    file = ws.workingFile,
-                    password = session.password,
-                    pageIndex = targetPage,
-                    strokes = strokes
-                )
-                true
+        textSearchLoading = true
+        delay(160)
+        if (isLargeTextFile) {
+            val found = withContext(Dispatchers.Default) {
+                findTextLineMatches(largeTextChunkLines, textSearchQuery)
             }
+            largeTextMatches = found
+            textSearchMatches = emptyList()
+        } else {
+            val found = withContext(Dispatchers.Default) {
+                findTextMatches(textContent, textSearchQuery)
+            }
+            textSearchMatches = found
+            largeTextMatches = emptyList()
         }
+        textActiveMatchIdx = 0
+        textSearchLoading = false
     }
 
     val requestClose: () -> Unit = {
@@ -602,6 +713,12 @@ fun ViewerScreen(
                 pdfSearchVisible = false
                 pdfSearchQuery = ""
                 pdfSearchMatches = emptyList()
+            }
+            textSearchVisible -> {
+                textSearchVisible = false
+                textSearchQuery = ""
+                textSearchMatches = emptyList()
+                largeTextMatches = emptyList()
             }
             pdfToolsVisible -> {
                 commitPendingInkIfAny()
@@ -624,6 +741,7 @@ fun ViewerScreen(
     val latestOfficeDocInfo by rememberUpdatedState(officeDocInfo)
     val latestCurrentPdfPage by rememberUpdatedState(currentPdfPage)
     val latestPdfPassword by rememberUpdatedState(activePdfPassword)
+    val latestPendingInkPage by rememberUpdatedState(pdfPendingInkPage)
     val latestOfficeActivePart by rememberUpdatedState(officeActivePart)
     val latestOfficeVisibleIndex by rememberUpdatedState(officeVisibleIndex)
     val latestOfficePassword by rememberUpdatedState(activeOfficePassword)
@@ -640,7 +758,7 @@ fun ViewerScreen(
                 if (document.format.isOffice && officeInfoSnapshot?.isPasswordProtected == true) {
                     return@LifecycleEventObserver
                 }
-                container.applicationScope.launch {
+                val backupJob = container.applicationScope.launch {
                     suspendRunCatching {
                         when {
                             document.format.isTextEditable && !isLargeSnapshot -> {
@@ -653,6 +771,7 @@ fun ViewerScreen(
                         container.workspaceManager.backupDraft(ws)
                     }
                 }
+                navViewModel.pendingRotationBackupJob = backupJob
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -664,6 +783,7 @@ fun ViewerScreen(
     DisposableEffect(document.id) {
         onDispose {
             val isConfigChange = (context as? Activity)?.isChangingConfigurations == true
+            val previousBackupJob = navViewModel.pendingRotationBackupJob
             if (isConfigChange) {
                 navViewModel.retainedViewerState = ViewerRetainedState(
                     documentId = document.id,
@@ -673,6 +793,8 @@ fun ViewerScreen(
                     largeTextChunkIndex = latestLargeChunkIdx,
                     currentPdfPage = latestCurrentPdfPage,
                     pdfPassword = latestPdfPassword,
+                    pdfPendingInkPage = latestPendingInkPage,
+                    pdfPendingInkStrokes = pdfPendingInkStrokes.toList(),
                     officeActivePart = latestOfficeActivePart,
                     officeVisibleIndex = latestOfficeVisibleIndex,
                     officePassword = latestOfficePassword
@@ -681,14 +803,23 @@ fun ViewerScreen(
                 if (navViewModel.retainedViewerState?.documentId == document.id) {
                     navViewModel.retainedViewerState = null
                 }
+                navViewModel.pendingRotationBackupJob = null
                 container.applicationScope.launch {
+                    previousBackupJob?.join()
                     container.workspaceManager.cleanWorkspace(document.id)
                 }
             }
             pdfSession?.close()
             pdfSession = null
             if (document.format.isOffice) {
-                container.lokClient.closeDocumentAsync()
+                // Always wait for ON_STOP Office flush/backup before closing the LOK document
+                val closeJob = container.applicationScope.launch {
+                    previousBackupJob?.join()
+                    container.lokClient.closeDocument()
+                }
+                if (isConfigChange) {
+                    navViewModel.pendingRotationBackupJob = closeJob
+                }
             }
         }
     }
@@ -703,13 +834,17 @@ fun ViewerScreen(
                 scope.launch {
                     suspendRunCatching {
                         when {
+                            document.format == DocumentFormat.PDF -> {
+                                val ok = commitPendingInkSuspend()
+                                if (!ok) return@launch
+                            }
                             document.format.isTextEditable && !isLargeTextFile -> {
                                 withContext(Dispatchers.IO) { ws.workingFile.writeText(textContent) }
                             }
                             document.format.isOffice && officeDocInfo != null -> {
                                 val ok = flushOfficeToWorkingFile(ws)
                                 if (!ok) {
-                                    snackbarHostState.showSnackbar("Не удалось сохранить изменения через LibreOfficeKit")
+                                    snackbarHostState.showSnackbar(loc(isEn, "Не удалось сохранить документ", "Failed to save document"))
                                     return@launch
                                 }
                             }
@@ -717,16 +852,16 @@ fun ViewerScreen(
                         when (val res = container.workspaceManager.saveToOriginal(ws)) {
                             is SaveResult.Saved -> {
                                 isDirty = false
-                                snackbarHostState.showSnackbar("Сохранено")
+                                snackbarHostState.showSnackbar(loc(isEn, "Сохранено", "Saved"))
                             }
                             SaveResult.ReadOnlyNeedsSaveAs -> {
-                                snackbarHostState.showSnackbar("Файл только для чтения — выберите место сохранения")
+                                snackbarHostState.showSnackbar(loc(isEn, "Файл только для чтения — выберите место сохранения", "Read-only file — choose where to save"))
                                 saveAsLauncher.launch(document.displayName)
                             }
                             is SaveResult.Error -> snackbarHostState.showSnackbar(res.message)
                         }
                     }.onFailure { err ->
-                        snackbarHostState.showSnackbar(err.localizedMessage ?: "Не удалось сохранить файл")
+                        snackbarHostState.showSnackbar(err.localizedMessage ?: loc(isEn, "Не удалось сохранить файл", "Failed to save file"))
                     }
                 }
             }
@@ -737,7 +872,7 @@ fun ViewerScreen(
         val ws = workspace
         if (ws == null) {
             fileMenuVisible = false
-            scope.launch { snackbarHostState.showSnackbar("Файл ещё загружается") }
+            scope.launch { snackbarHostState.showSnackbar(loc(isEn, "Файл ещё загружается", "File is still loading")) }
         } else if (!printPreparing) {
             scope.launch {
                 printPreparing = true
@@ -766,7 +901,7 @@ fun ViewerScreen(
                                 is LokConversionResult.Success -> {
                                     DocumentPrintHelper.printPdfFile(context, res.outputFile, "${base}.pdf", deleteOnFinish = true)
                                 }
-                                is LokConversionResult.PasswordRequired -> error("Неверный пароль документа")
+                                is LokConversionResult.PasswordRequired -> error(loc(isEn, "Неверный пароль", "Wrong password"))
                                 is LokConversionResult.Error -> error(res.message)
                             }
                         }
@@ -785,16 +920,16 @@ fun ViewerScreen(
                                 isMonospace = isCode && themeConfig.codeUseMonospace
                             )
                         }
-                        else -> error("Печать для этого формата не поддерживается")
+                        else -> error(loc(isEn, "Печать для этого формата не поддерживается", "Printing is not supported for this format"))
                     }
                 }.onSuccess { started ->
                     fileMenuVisible = false
                     if (!started) {
-                        snackbarHostState.showSnackbar("Служба печати недоступна на устройстве")
+                        snackbarHostState.showSnackbar(loc(isEn, "Служба печати недоступна", "Print service unavailable"))
                     }
                 }.onFailure { err ->
                     fileMenuVisible = false
-                    snackbarHostState.showSnackbar(err.localizedMessage ?: "Не удалось отправить на печать")
+                    snackbarHostState.showSnackbar(err.localizedMessage ?: loc(isEn, "Не удалось отправить на печать", "Print failed"))
                 }
                 printPreparing = false
             }
@@ -815,7 +950,7 @@ fun ViewerScreen(
                     }
                     DocumentPrintHelper.shareWorkingFile(context, document, ws.workingFile)
                 }.onFailure { err ->
-                    snackbarHostState.showSnackbar(err.localizedMessage ?: "Не удалось поделиться файлом")
+                    snackbarHostState.showSnackbar(err.localizedMessage ?: loc(isEn, "Не удалось поделиться файлом", "Failed to share file"))
                 }
             }
         }
@@ -825,7 +960,7 @@ fun ViewerScreen(
         val ws = workspace
         if (ws != null && document.format.isOffice) {
             scope.launch {
-                snackbarHostState.showSnackbar("Конвертация в PDF...")
+                snackbarHostState.showSnackbar(loc(isEn, "Конвертация в PDF...", "Converting to PDF..."))
                 suspendRunCatching {
                     if (isDirty) {
                         flushOfficeToWorkingFile(ws)
@@ -844,16 +979,16 @@ fun ViewerScreen(
                                 source = src,
                                 sizeBytes = f.length(),
                                 lastModifiedMs = f.lastModified(),
-                                originLabel = "Конвертер"
+                                originLabel = loc(isEn, "Конвертер", "Converted")
                             )
                         }
-                        is LokConversionResult.PasswordRequired -> error("Требуется пароль документа")
+                        is LokConversionResult.PasswordRequired -> error(loc(isEn, "Требуется пароль", "Password required"))
                         is LokConversionResult.Error -> error(res.message)
                     }
                 }.onSuccess { pdfDoc ->
                     onReplaceDocument(pdfDoc)
                 }.onFailure { err ->
-                    snackbarHostState.showSnackbar(err.localizedMessage ?: "Не удалось конвертировать в PDF")
+                    snackbarHostState.showSnackbar(err.localizedMessage ?: loc(isEn, "Не удалось конвертировать в PDF", "Failed to convert to PDF"))
                 }
             }
         }
@@ -881,8 +1016,9 @@ fun ViewerScreen(
         (220f / themeConfig.animationSpeed.coerceIn(0.5f, 2.0f)).toInt().coerceIn(70, 480)
     }
 
-    val anyGlassOverlayVisible = hudVisible || isEditing || pdfSearchVisible || showDraftBanner || fileMenuVisible || fileMenuMounted || viewerModalHost.isShowing
+    val anyGlassOverlayVisible = hudVisible || isEditing || pdfSearchVisible || textSearchVisible || showDraftBanner || fileMenuVisible || fileMenuMounted || viewerModalHost.isShowing
     val needsBackdrop = themeConfig.style.usesLiveBackdrop && anyGlassOverlayVisible
+    val navInsetBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     CompositionLocalProvider(
         LocalGlassBackdrop provides if (needsBackdrop) viewerBackdrop else null,
         LocalModalHost provides viewerModalHost
@@ -890,11 +1026,36 @@ fun ViewerScreen(
         Box(
             modifier = Modifier.fillMaxSize()
         ) {
-            // Document Viewport
+            // Document Viewport (invalidationTick guarantees live backdrop re-recording on every PDF/Office scroll & zoom frame)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (needsBackdrop) Modifier.glassRoot(viewerBackdrop) else Modifier)
+                    .then(
+                        if (needsBackdrop) {
+                            Modifier.glassRoot(
+                                backdrop = viewerBackdrop,
+                                invalidationTick = {
+                                    pdfListState.firstVisibleItemIndex * 100_000 +
+                                        pdfListState.firstVisibleItemScrollOffset +
+                                        officeListState.firstVisibleItemIndex * 100_000 +
+                                        officeListState.firstVisibleItemScrollOffset +
+                                        (pdfZoomState.scale * 1000f).toInt() +
+                                        pdfZoomState.offsetX.toInt() +
+                                        pdfZoomState.offsetY.toInt() +
+                                        (officeZoomState.scale * 1000f).toInt() +
+                                        officeZoomState.offsetX.toInt() +
+                                        officeZoomState.offsetY.toInt() +
+                                        textVScrollState.value +
+                                        textHScrollState.value +
+                                        largeTextListState.firstVisibleItemIndex * 100_000 +
+                                        largeTextListState.firstVisibleItemScrollOffset +
+                                        largeTextHScrollState.value
+                                }
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
                     .background(pageSurfaceBg)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -935,7 +1096,7 @@ fun ViewerScreen(
                                             )
                                             Spacer(Modifier.width(10.dp))
                                             Text(
-                                                text = if (isPermissionDenied) "Нужно обновить доступ" else "Ошибка открытия",
+                                                text = if (isPermissionDenied) loc("Нужно обновить доступ", "Access needed") else loc("Ошибка открытия", "Failed to open"),
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold,
                                                 color = fg
@@ -947,18 +1108,13 @@ fun ViewerScreen(
                                             color = fg.copy(alpha = 0.78f)
                                         )
                                         if (isPermissionDenied) {
-                                            Text(
-                                                text = "Новые файлы, созданные через «+», теперь автоматически сохраняют постоянное разрешение SAF.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = fg.copy(alpha = 0.62f)
-                                            )
                                             Button(
                                                 onClick = { reselectLauncher.launch(arrayOf("*/*")) },
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(8.dp))
-                                                Text("Выбрать файл заново (SAF)")
+                                                Text(loc("Выбрать файл заново", "Select file again"))
                                             }
                                             OutlinedButton(
                                                 onClick = {
@@ -971,7 +1127,7 @@ fun ViewerScreen(
                                             ) {
                                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(8.dp))
-                                                Text("Удалить из недавних")
+                                                Text(loc("Убрать из недавних", "Remove from recents"))
                                             }
                                         }
                                     }
@@ -987,12 +1143,15 @@ fun ViewerScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    CircularProgressIndicator()
+                                    AdaptiveLoadingIndicator(size = 44.dp, strokeWidth = 3.dp)
                                     if (document.format.isOffice) {
                                         Text(
-                                            text = "Загрузка LibreOfficeKit...",
+                                            text = loc("Загрузка документа...", "Loading document..."),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = if (isDarkPage) Color.White.copy(alpha = 0.7f) else Color.Black.copy(alpha = 0.65f)
+                                        )
+                                        AdaptiveLinearProgressIndicator(
+                                            modifier = Modifier.width(196.dp)
                                         )
                                     }
                                 }
@@ -1042,7 +1201,7 @@ fun ViewerScreen(
                                 },
                                 onHighlightCommitted = { pageIndex, rects ->
                                     val colorArgb = pdfActiveColor.argb
-                                    applyPdfEdit("Выделение добавлено в PDF") { ws, session ->
+                                    applyPdfEdit(loc(isEn, "Выделение добавлено", "Highlight added")) { ws, session ->
                                         PdfAnnotationEditor.addHighlight(
                                             context = context,
                                             file = ws.workingFile,
@@ -1055,8 +1214,13 @@ fun ViewerScreen(
                                     }
                                 },
                                 onInkStrokeAdded = { pageIndex, stroke ->
-                                    if (pdfPendingInkPage != null && pdfPendingInkPage != pageIndex) {
+                                    val prevPage = pdfPendingInkPage
+                                    if (prevPage != null && prevPage != pageIndex && pdfPendingInkStrokes.isNotEmpty()) {
+                                        val prevStrokes = pdfPendingInkStrokes.toList()
                                         pdfPendingInkStrokes.clear()
+                                        scope.launch {
+                                            commitInkStrokesSuspend(prevPage, prevStrokes)
+                                        }
                                     }
                                     pdfPendingInkPage = pageIndex
                                     pdfPendingInkStrokes.add(stroke)
@@ -1066,7 +1230,8 @@ fun ViewerScreen(
                                 },
                                 onNoteClicked = { note ->
                                     pdfSelectedNote = note
-                                }
+                                },
+                                zoom = pdfZoomState
                             )
                         }
 
@@ -1113,7 +1278,8 @@ fun ViewerScreen(
                                     scope.launch {
                                         container.lokClient.setTextSelection(handleType, xTwips, yTwips)
                                     }
-                                }
+                                },
+                                zoom = officeZoomState
                             )
                         }
 
@@ -1129,6 +1295,7 @@ fun ViewerScreen(
                             val isCodeFormat = document.format == DocumentFormat.CODE ||
                                 document.format == DocumentFormat.JSON ||
                                 document.format == DocumentFormat.XML
+                            val isStructuredText = isCodeFormat || document.format == DocumentFormat.CSV
                             if (isLargeTextFile) {
                                 LargeTextDocumentViewport(
                                     lines = largeTextChunkLines,
@@ -1137,7 +1304,12 @@ fun ViewerScreen(
                                     totalBytes = largeTextFileBytes,
                                     config = themeConfig,
                                     isCodeFormat = isCodeFormat,
+                                    isStructuredText = isStructuredText,
                                     oneHandMode = themeConfig.viewerOneHandMode,
+                                    searchMatches = largeTextMatches,
+                                    activeMatchIndex = textActiveMatchIdx,
+                                    listState = largeTextListState,
+                                    hScrollState = largeTextHScrollState,
                                     onSelectChunk = { nextIdx ->
                                         val ws = workspace ?: return@LargeTextDocumentViewport
                                         val clamped = nextIdx.coerceIn(0, (largeTextChunkCount - 1).coerceAtLeast(0))
@@ -1162,7 +1334,12 @@ fun ViewerScreen(
                                         isEditing = isEditing,
                                         config = themeConfig,
                                         isCodeFormat = isCodeFormat,
+                                        isStructuredText = isStructuredText,
                                         oneHandMode = themeConfig.viewerOneHandMode,
+                                        searchMatches = textSearchMatches,
+                                        activeMatchIndex = textActiveMatchIdx,
+                                        vScrollState = textVScrollState,
+                                        hScrollState = textHScrollState,
                                         onTextChange = { updated ->
                                             undoStack.add(textContent)
                                             if (undoStack.size > 40) undoStack.removeAt(0)
@@ -1194,7 +1371,7 @@ fun ViewerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = stringResource(R.string.draft_banner),
+                            text = loc("Найден черновик. Восстановить?", "Unsaved draft found. Restore?"),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f)
                         )
@@ -1205,7 +1382,21 @@ fun ViewerScreen(
                                     if (container.workspaceManager.restoreDraftIntoWorkspace(ws)) {
                                         when {
                                             document.format.isTextEditable -> {
-                                                textContent = withContext(Dispatchers.IO) { ws.workingFile.readText() }
+                                                val restoredLen = ws.workingFile.length()
+                                                if (isLargeTextFile || restoredLen > EDITABLE_TEXT_LIMIT_BYTES) {
+                                                    isLargeTextFile = true
+                                                    largeTextFileBytes = restoredLen
+                                                    largeTextChunkCount = ((restoredLen + LARGE_TEXT_CHUNK_BYTES - 1) / LARGE_TEXT_CHUNK_BYTES)
+                                                        .toInt()
+                                                        .coerceAtLeast(1)
+                                                    val clampedChunk = largeTextChunkIndex.coerceIn(0, (largeTextChunkCount - 1).coerceAtLeast(0))
+                                                    largeTextChunkIndex = clampedChunk
+                                                    largeTextChunkLines = withContext(Dispatchers.IO) {
+                                                        readUtf8Chunk(ws.workingFile, clampedChunk, LARGE_TEXT_CHUNK_BYTES).split('\n')
+                                                    }
+                                                } else {
+                                                    textContent = withContext(Dispatchers.IO) { ws.workingFile.readText() }
+                                                }
                                             }
                                             document.format == DocumentFormat.PDF -> {
                                                 pdfSession?.reload()
@@ -1223,19 +1414,19 @@ fun ViewerScreen(
                                         isDirty = true
                                     }
                                 }.onFailure { err ->
-                                    snackbarHostState.showSnackbar(err.localizedMessage ?: "Не удалось восстановить черновик")
+                                    snackbarHostState.showSnackbar(err.localizedMessage ?: loc(isEn, "Не удалось восстановить черновик", "Failed to restore draft"))
                                 }
                                 showDraftBanner = false
                             }
                         }) {
-                            Text(stringResource(R.string.restore))
+                            Text(loc("Восстановить", "Restore"))
                         }
                         TextButton(onClick = {
                             val ws = workspace ?: return@TextButton
                             scope.launch { container.workspaceManager.clearDraft(ws.docHash) }
                             showDraftBanner = false
                         }) {
-                            Text(stringResource(R.string.discard))
+                            Text(loc("Удалить", "Discard"))
                         }
                     }
                 }
@@ -1271,23 +1462,25 @@ fun ViewerScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                            .padding(horizontal = 7.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         ViewerActionIconButton(
                             icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Назад",
+                            contentDescription = loc("Назад", "Back"),
                             config = themeConfig,
                             isDarkSurface = isDarkPage,
                             fg = primaryFg,
+                            buttonSize = 36.dp,
                             onClick = { if (isEditing) isEditing = false else requestClose() }
                         )
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = document.displayName,
-                                style = MaterialTheme.typography.titleSmall,
+                                fontSize = 13.sp,
+                                lineHeight = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = primaryFg,
                                 maxLines = 1,
@@ -1305,7 +1498,7 @@ fun ViewerScreen(
                                             .padding(horizontal = 7.dp, vertical = 1.dp)
                                     ) {
                                         Text(
-                                            text = document.format.extension.uppercase(),
+                                            text = document.badgeLabel(),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = primaryFg
@@ -1313,7 +1506,7 @@ fun ViewerScreen(
                                     }
                                     if (isDirty) {
                                         Text(
-                                            text = "Изменено",
+                                            text = loc("Изменено", "Modified"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = accent
                                         )
@@ -1321,8 +1514,8 @@ fun ViewerScreen(
                                 } else {
                                     Text(
                                         text = buildString {
-                                            append(document.format.extension.uppercase())
-                                            if (isDirty) append(" • Изменено")
+                                            append(document.badgeLabel())
+                                            if (isDirty) append(if (isEn) " • Modified" else " • Изменено")
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = secondaryFg
@@ -1341,6 +1534,7 @@ fun ViewerScreen(
                                 isDarkSurface = isDarkPage,
                                 fg = if (canUndo) primaryFg else secondaryFg.copy(alpha = 0.4f),
                                 enabled = canUndo,
+                                buttonSize = 36.dp,
                                 onClick = {
                                     if (document.format.isOffice) {
                                         scope.launch {
@@ -1362,6 +1556,7 @@ fun ViewerScreen(
                                 isDarkSurface = isDarkPage,
                                 fg = if (canRedo) primaryFg else secondaryFg.copy(alpha = 0.4f),
                                 enabled = canRedo,
+                                buttonSize = 36.dp,
                                 onClick = {
                                     if (document.format.isOffice) {
                                         scope.launch {
@@ -1378,22 +1573,23 @@ fun ViewerScreen(
                             )
                             Button(
                                 onClick = performSave,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 shape = RoundedCornerShape(viewerChipCorner)
                             ) {
                                 Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(stringResource(R.string.save), fontSize = 12.sp)
+                                Text(loc("Сохранить", "Save"), fontSize = 12.sp)
                             }
                         } else {
                             if (document.format == DocumentFormat.PDF && pdfSession != null) {
                                 ViewerActionIconButton(
                                     icon = Icons.Rounded.Search,
-                                    contentDescription = "Поиск по PDF",
+                                    contentDescription = loc("Поиск по PDF", "Search PDF"),
                                     config = themeConfig,
                                     isDarkSurface = isDarkPage,
                                     fg = if (pdfSearchVisible) MaterialTheme.colorScheme.onPrimary else primaryFg,
                                     active = pdfSearchVisible,
+                                    buttonSize = 36.dp,
                                     onClick = {
                                         pdfSearchVisible = !pdfSearchVisible
                                         if (!pdfSearchVisible) {
@@ -1404,40 +1600,52 @@ fun ViewerScreen(
                                 )
                                 ViewerActionIconButton(
                                     icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
-                                    contentDescription = "Оглавление и переход",
+                                    contentDescription = loc("Оглавление", "Contents"),
                                     config = themeConfig,
                                     isDarkSurface = isDarkPage,
                                     fg = primaryFg,
+                                    buttonSize = 36.dp,
                                     onClick = { pdfTocDialogVisible = true }
+                                )
+                            } else if (document.format.isTextEditable && workspace != null) {
+                                ViewerActionIconButton(
+                                    icon = Icons.Rounded.Search,
+                                    contentDescription = loc("Поиск по тексту", "Search text"),
+                                    config = themeConfig,
+                                    isDarkSurface = isDarkPage,
+                                    fg = if (textSearchVisible) MaterialTheme.colorScheme.onPrimary else primaryFg,
+                                    active = textSearchVisible,
+                                    buttonSize = 36.dp,
+                                    onClick = {
+                                        textSearchVisible = !textSearchVisible
+                                        if (!textSearchVisible) {
+                                            textSearchQuery = ""
+                                            textSearchMatches = emptyList()
+                                            largeTextMatches = emptyList()
+                                        }
+                                    }
                                 )
                             }
                             if (isDirty) {
                                 ViewerActionIconButton(
                                     icon = Icons.Rounded.Save,
-                                    contentDescription = stringResource(R.string.save),
+                                    contentDescription = loc("Сохранить", "Save"),
                                     config = themeConfig,
                                     isDarkSurface = isDarkPage,
                                     fg = MaterialTheme.colorScheme.onPrimary,
                                     active = true,
+                                    buttonSize = 36.dp,
                                     onClick = performSave
-                                )
-                            } else if (document.format != DocumentFormat.PDF) {
-                                ViewerActionIconButton(
-                                    icon = Icons.Rounded.SaveAs,
-                                    contentDescription = stringResource(R.string.save_as),
-                                    config = themeConfig,
-                                    isDarkSurface = isDarkPage,
-                                    fg = primaryFg,
-                                    onClick = { saveAsLauncher.launch(document.displayName) }
                                 )
                             }
                             ViewerActionIconButton(
                                 icon = Icons.Rounded.MoreVert,
-                                contentDescription = "Меню файла",
+                                contentDescription = loc("Меню файла", "File menu"),
                                 config = themeConfig,
                                 isDarkSurface = isDarkPage,
                                 fg = if (fileMenuVisible) MaterialTheme.colorScheme.onPrimary else primaryFg,
                                 active = fileMenuVisible,
+                                buttonSize = 36.dp,
                                 onClick = { fileMenuVisible = true }
                             )
                         }
@@ -1489,6 +1697,49 @@ fun ViewerScreen(
                 )
             }
 
+            // Text / JSON / Code / Log Floating Search Bar
+            AnimatedVisibility(
+                visible = document.format.isTextEditable && textSearchVisible && !isEditing,
+                enter = slideInVertically(tween(hudAnimMs)) { -it } + fadeIn(tween(hudAnimMs)),
+                exit = slideOutVertically(tween(hudAnimMs)) { -it } + fadeOut(tween(hudAnimMs)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(
+                        top = if (!themeConfig.viewerOneHandMode && hudVisible) 74.dp else 10.dp,
+                        start = 14.dp,
+                        end = 14.dp
+                    )
+            ) {
+                val totalTextMatches = if (isLargeTextFile) largeTextMatches.size else textSearchMatches.size
+                PdfSearchOverlayBar(
+                    query = textSearchQuery,
+                    isSearching = textSearchLoading,
+                    matchCount = totalTextMatches,
+                    activeIndex = textActiveMatchIdx,
+                    config = themeConfig,
+                    isDarkSurface = isDarkPage,
+                    placeholder = loc("Поиск по тексту...", "Search text..."),
+                    onQueryChange = { textSearchQuery = it },
+                    onPrev = {
+                        if (totalTextMatches > 0) {
+                            textActiveMatchIdx = (textActiveMatchIdx - 1 + totalTextMatches) % totalTextMatches
+                        }
+                    },
+                    onNext = {
+                        if (totalTextMatches > 0) {
+                            textActiveMatchIdx = (textActiveMatchIdx + 1) % totalTextMatches
+                        }
+                    },
+                    onClose = {
+                        textSearchVisible = false
+                        textSearchQuery = ""
+                        textSearchMatches = emptyList()
+                        largeTextMatches = emptyList()
+                    }
+                )
+            }
+
             // Calc / Spreadsheet Sheet Tabs Bar
             val calcInfo = officeDocInfo?.takeIf { document.format.isOffice && it.type == LokDocumentType.SPREADSHEET }
             AnimatedVisibility(
@@ -1522,6 +1773,30 @@ fun ViewerScreen(
                 }
             }
 
+            // Opaque-bottom scrim under the floating viewer dock hiding stray document lines in the bottom gap
+            AnimatedVisibility(
+                visible = hudVisible && !isEditing,
+                enter = fadeIn(tween(hudAnimMs)),
+                exit = fadeOut(tween(hudAnimMs)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(navInsetBottom + 78.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.45f to pageSurfaceBg.copy(alpha = 0.88f),
+                                0.72f to pageSurfaceBg.copy(alpha = 0.98f),
+                                1.0f to pageSurfaceBg
+                            )
+                        )
+                )
+            }
+
             // Bottom Floating Dock + Quick Typography Popover
             AnimatedVisibility(
                 visible = hudVisible && !isEditing,
@@ -1547,19 +1822,66 @@ fun ViewerScreen(
                             cornerRadius = adaptiveCornerDp(themeConfig)
                         ) {
                             val fg = LocalContentColor.current
+                            val isStructuredText = document.format == DocumentFormat.CODE ||
+                                document.format == DocumentFormat.JSON ||
+                                document.format == DocumentFormat.XML ||
+                                document.format == DocumentFormat.CSV
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                // Reading Theme Selector (Light / Dark / Sepia)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val modes = listOf(
+                                        PageReadingMode.ORIGINAL to loc("Светлая", "Light"),
+                                        PageReadingMode.SMART_DARK to loc("Тёмная", "Dark"),
+                                        PageReadingMode.SEPIA to loc("Сепия", "Sepia")
+                                    )
+                                    modes.forEach { (mode, label) ->
+                                        val selected = themeConfig.pageMode == mode
+                                        val modeShape = RoundedCornerShape(adaptiveMorphingChipCornerDp(themeConfig, selected))
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(modeShape)
+                                                .background(
+                                                    if (selected) MaterialTheme.colorScheme.primary
+                                                    else fg.copy(alpha = 0.10f)
+                                                )
+                                                .clickable {
+                                                    container.themeRepository.update { it.copy(pageMode = mode) }
+                                                }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimary else fg,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val effectiveSp = if (isStructuredText) {
+                                        (themeConfig.defaultDocFontSizeSp - 3).coerceIn(10, 24)
+                                    } else {
+                                        themeConfig.defaultDocFontSizeSp
+                                    }
                                     Text(
-                                        text = "Шрифт и размер: ${themeConfig.defaultDocFontSizeSp} sp",
+                                        text = loc("Размер: $effectiveSp", "Size: $effectiveSp"),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = fg
@@ -1608,7 +1930,7 @@ fun ViewerScreen(
                                         }
                                         Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(viewerChipCorner))
+                                                .clip(RoundedCornerShape(adaptiveMorphingChipCornerDp(themeConfig, selected)))
                                                 .background(
                                                     if (selected) MaterialTheme.colorScheme.primary
                                                     else fg.copy(alpha = 0.10f)
@@ -1634,7 +1956,7 @@ fun ViewerScreen(
                                         val selected = themeConfig.docCustomFontFile == null && themeConfig.defaultDocFont == font
                                         Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(viewerChipCorner))
+                                                .clip(RoundedCornerShape(adaptiveMorphingChipCornerDp(themeConfig, selected)))
                                                 .background(
                                                     if (selected) MaterialTheme.colorScheme.primary
                                                     else fg.copy(alpha = 0.10f)
@@ -1647,7 +1969,7 @@ fun ViewerScreen(
                                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                                         ) {
                                             Text(
-                                                text = font.labelRu,
+                                                text = font.label(isEn),
                                                 fontFamily = font.toFontFamily(),
                                                 fontSize = 12.sp,
                                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
@@ -1663,7 +1985,7 @@ fun ViewerScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Интервал: %.2fx".format(themeConfig.defaultDocLineHeight),
+                                        text = loc("Интервал: %.2fx", "Line spacing: %.2fx").format(themeConfig.defaultDocLineHeight),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = fg.copy(alpha = 0.78f)
                                     )
@@ -1675,6 +1997,28 @@ fun ViewerScreen(
                                         valueRange = 1.15f..2.0f,
                                         modifier = Modifier.width(170.dp)
                                     )
+                                }
+
+                                if (isStructuredText) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = loc("Перенос строк", "Wrap lines"),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = fg,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        AdaptiveSwitch(
+                                            checked = themeConfig.codeWrapLines,
+                                            onCheckedChange = { wrap ->
+                                                container.themeRepository.update { it.copy(codeWrapLines = wrap) }
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1696,12 +2040,12 @@ fun ViewerScreen(
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                     cm?.setPrimaryClip(ClipData.newPlainText("GlassDocs PDF", sel.text))
                                     pdfTextSelection = null
-                                    scope.launch { snackbarHostState.showSnackbar("Текст скопирован") }
+                                    scope.launch { snackbarHostState.showSnackbar(loc(isEn, "Текст скопирован", "Copied")) }
                                 },
                                 onHighlight = {
                                     val colorArgb = pdfActiveColor.argb
                                     pdfTextSelection = null
-                                    applyPdfEdit("Выделение добавлено в PDF") { ws, session ->
+                                    applyPdfEdit(loc(isEn, "Выделение добавлено", "Highlight added")) { ws, session ->
                                         PdfAnnotationEditor.addHighlight(
                                             context = context,
                                             file = ws.workingFile,
@@ -1748,7 +2092,7 @@ fun ViewerScreen(
                             onCommitInk = commitPendingInkIfAny,
                             onUndoLastAnnotation = {
                                 val pageIdx = currentPdfPage
-                                applyPdfEdit("Последняя аннотация удалена") { ws, session ->
+                                applyPdfEdit(loc(isEn, "Аннотация удалена", "Annotation removed")) { ws, session ->
                                     val removed = PdfAnnotationEditor.removeLastAnnotation(
                                         context = context,
                                         file = ws.workingFile,
@@ -1756,64 +2100,12 @@ fun ViewerScreen(
                                         pageIndex = pageIdx
                                     )
                                     if (!removed) {
-                                        snackbarHostState.showSnackbar("На этой странице нет аннотаций")
+                                        snackbarHostState.showSnackbar(loc(isEn, "На этой странице нет аннотаций", "No annotations on this page"))
                                     }
                                     removed
                                 }
                             }
                         )
-                    }
-
-                    if (document.format == DocumentFormat.PDF && pdfSession != null) {
-                        val totalPdfPages = pdfSession!!.pageCount
-                        val safePdfPage = if (totalPdfPages > 0) currentPdfPage.coerceIn(0, totalPdfPages - 1) + 1 else 0
-                        val pagePillShape = RoundedCornerShape(
-                            if (themeConfig.style == UiStyle.FLUENT_2) themeConfig.fluentCornerDp.dp else 50.dp
-                        )
-                        GlassSurface(
-                            darkSurfaceOverride = isDarkPage,
-                            tintOverride = if (isM3) m3PillBg else null,
-                            cornerRadius = if (themeConfig.style == UiStyle.FLUENT_2) themeConfig.fluentCornerDp.dp else 50.dp,
-                            modifier = Modifier
-                                .clip(pagePillShape)
-                                .clickable { pdfTocDialogVisible = true }
-                        ) {
-                            Text(
-                                text = "Стр. $safePdfPage / $totalPdfPages",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-
-                    if (document.format.isOffice && officeDocInfo != null) {
-                        val info = officeDocInfo!!
-                        val counterText = when (info.type) {
-                            LokDocumentType.PRESENTATION, LokDocumentType.DRAWING -> {
-                                val total = info.partsCount.coerceAtLeast(1)
-                                "Слайд ${officeVisibleIndex.coerceIn(0, total - 1) + 1} / $total"
-                            }
-                            LokDocumentType.TEXT -> {
-                                val total = info.pageRects.size.coerceAtLeast(1)
-                                "Стр. ${officeVisibleIndex.coerceIn(0, total - 1) + 1} / $total"
-                            }
-                            LokDocumentType.SPREADSHEET ->
-                                info.partNames.getOrElse(officeActivePart) { "Лист ${officeActivePart + 1}" }
-                            else -> "Стр. ${officeVisibleIndex.coerceAtLeast(0) + 1}"
-                        }
-                        GlassSurface(
-                            darkSurfaceOverride = isDarkPage,
-                            tintOverride = if (isM3) m3PillBg else null,
-                            cornerRadius = if (themeConfig.style == UiStyle.FLUENT_2) themeConfig.fluentCornerDp.dp else 50.dp
-                        ) {
-                            Text(
-                                text = counterText,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                            )
-                        }
                     }
 
                     GlassSurface(
@@ -1830,148 +2122,210 @@ fun ViewerScreen(
                             UiStyle.AMOLED_MINIMAL -> fg.copy(alpha = 0.08f)
                             UiStyle.CLASSIC_LITE -> fg.copy(alpha = 0.06f)
                         }
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 8.dp, vertical = 7.dp)
                         ) {
+                            // Left controls
                             Row(
+                                modifier = Modifier.align(Alignment.CenterStart),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 if (themeConfig.viewerOneHandMode) {
                                     ViewerActionIconButton(
                                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = "Назад",
+                                        contentDescription = loc("Назад", "Back"),
                                         config = themeConfig,
                                         isDarkSurface = isDarkPage,
                                         fg = fg,
+                                        buttonSize = 36.dp,
                                         onClick = requestClose
                                     )
                                     ViewerActionIconButton(
                                         icon = Icons.Rounded.MoreVert,
-                                        contentDescription = "Меню файла",
+                                        contentDescription = loc("Меню файла", "File menu"),
                                         config = themeConfig,
                                         isDarkSurface = isDarkPage,
                                         fg = if (fileMenuVisible) MaterialTheme.colorScheme.onPrimary else fg,
                                         active = fileMenuVisible,
+                                        buttonSize = 36.dp,
                                         onClick = { fileMenuVisible = true }
                                     )
                                 }
 
-                                Row(
-                                    modifier = Modifier
-                                        .clip(pillShape)
-                                        .background(modePillBg)
-                                        .then(
-                                            if (themeConfig.style == UiStyle.LIQUID_GLASS) {
-                                                Modifier.border(0.75.dp, fg.copy(alpha = 0.18f), pillShape)
-                                            } else Modifier
-                                        )
-                                        .clickable(onClick = cyclePageMode)
-                                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Contrast,
-                                        contentDescription = null,
-                                        tint = if (isM3) accent else fg,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = when (themeConfig.pageMode) {
-                                            PageReadingMode.ORIGINAL -> "Светлая"
-                                            PageReadingMode.SMART_DARK -> "Smart Dark"
-                                            PageReadingMode.SEPIA -> "Сепия"
-                                        },
-                                        color = fg,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                val themeModeIcon = when (themeConfig.pageMode) {
+                                    PageReadingMode.ORIGINAL -> Icons.Rounded.LightMode
+                                    PageReadingMode.SMART_DARK -> Icons.Rounded.DarkMode
+                                    PageReadingMode.SEPIA -> Icons.Rounded.AutoStories
                                 }
+                                val themeModeDesc = themeConfig.pageMode.label(isEn)
+                                ViewerActionIconButton(
+                                    icon = themeModeIcon,
+                                    contentDescription = themeModeDesc,
+                                    config = themeConfig,
+                                    isDarkSurface = isDarkPage,
+                                    fg = if (isM3) accent else fg,
+                                    buttonSize = if (themeConfig.viewerOneHandMode) 36.dp else 40.dp,
+                                    onClick = cyclePageMode
+                                )
 
                                 if (document.format.isTextEditable) {
                                     ViewerActionIconButton(
                                         icon = Icons.Rounded.FormatSize,
-                                        contentDescription = "Шрифт и размер",
+                                        contentDescription = loc("Шрифт и вид", "Font & view"),
                                         config = themeConfig,
                                         isDarkSurface = isDarkPage,
                                         fg = if (typographySheetVisible) MaterialTheme.colorScheme.onPrimary else fg,
                                         active = typographySheetVisible,
+                                        buttonSize = if (themeConfig.viewerOneHandMode) 36.dp else 40.dp,
                                         onClick = { typographySheetVisible = !typographySheetVisible }
                                     )
+                                    if (themeConfig.viewerOneHandMode && workspace != null) {
+                                        ViewerActionIconButton(
+                                            icon = Icons.Rounded.Search,
+                                            contentDescription = loc("Поиск", "Search"),
+                                            config = themeConfig,
+                                            isDarkSurface = isDarkPage,
+                                            fg = if (textSearchVisible) MaterialTheme.colorScheme.onPrimary else fg,
+                                            active = textSearchVisible,
+                                            buttonSize = 36.dp,
+                                            onClick = {
+                                                textSearchVisible = !textSearchVisible
+                                                if (!textSearchVisible) {
+                                                    textSearchQuery = ""
+                                                    textSearchMatches = emptyList()
+                                                    largeTextMatches = emptyList()
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
 
                                 if (document.format == DocumentFormat.PDF && pdfSession != null && themeConfig.viewerOneHandMode) {
                                     ViewerActionIconButton(
                                         icon = Icons.Rounded.Search,
-                                        contentDescription = "Поиск",
+                                        contentDescription = loc("Поиск", "Search"),
                                         config = themeConfig,
                                         isDarkSurface = isDarkPage,
                                         fg = if (pdfSearchVisible) MaterialTheme.colorScheme.onPrimary else fg,
                                         active = pdfSearchVisible,
-                                        onClick = { pdfSearchVisible = !pdfSearchVisible }
+                                        buttonSize = 36.dp,
+                                        onClick = {
+                                            val next = !pdfSearchVisible
+                                            pdfSearchVisible = next
+                                            if (!next) {
+                                                pdfSearchQuery = ""
+                                                pdfSearchMatches = emptyList()
+                                            }
+                                        }
                                     )
                                 }
                                 if (themeConfig.viewerOneHandMode && isDirty) {
                                     ViewerActionIconButton(
                                         icon = Icons.Rounded.Save,
-                                        contentDescription = stringResource(R.string.save),
+                                        contentDescription = loc("Сохранить", "Save"),
                                         config = themeConfig,
                                         isDarkSurface = isDarkPage,
                                         fg = MaterialTheme.colorScheme.onPrimary,
                                         active = true,
+                                        buttonSize = 36.dp,
                                         onClick = performSave
                                     )
                                 }
                             }
 
-                            if (document.format.isTextEditable) {
-                                if (isLargeTextFile) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .clip(pillShape)
-                                            .background(modePillBg)
-                                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Visibility,
-                                            contentDescription = null,
-                                            tint = if (isM3) accent else fg.copy(alpha = 0.8f),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = "Чтение • ${largeTextChunkIndex + 1}/$largeTextChunkCount",
-                                            color = fg,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                } else {
-                                    Button(
-                                        onClick = {
-                                            typographySheetVisible = false
-                                            isEditing = true
-                                        },
-                                        enabled = workspace != null,
-                                        shape = RoundedCornerShape(viewerChipCorner),
-                                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 9.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(stringResource(R.string.edit), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            } else if (document.format == DocumentFormat.PDF && pdfSession != null) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            // Center page / slide / sheet indicator embedded directly inside the bottom bar
+                            if (document.format == DocumentFormat.PDF && pdfSession != null && !themeConfig.viewerOneHandMode) {
+                                val totalPdfPages = pdfSession!!.pageCount
+                                val safePdfPage = if (totalPdfPages > 0) currentPdfPage.coerceIn(0, totalPdfPages - 1) + 1 else 0
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .clip(pillShape)
+                                        .clickable { pdfTocDialogVisible = true }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
+                                    Text(
+                                        text = if (isEn) "Page $safePdfPage / $totalPdfPages" else "Стр. $safePdfPage / $totalPdfPages",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = fg.copy(alpha = 0.88f),
+                                        maxLines = 1
+                                    )
+                                }
+                            } else if (document.format.isOffice && officeDocInfo != null && !themeConfig.viewerOneHandMode) {
+                                val info = officeDocInfo!!
+                                val isPresentation = info.type == LokDocumentType.PRESENTATION || info.type == LokDocumentType.DRAWING
+                                if (!isPresentation) {
+                                    val counterText = when (info.type) {
+                                        LokDocumentType.TEXT -> {
+                                            val total = info.pageRects.size.coerceAtLeast(1)
+                                            val cur = officeVisibleIndex.coerceIn(0, total - 1) + 1
+                                            if (isEn) "Page $cur / $total" else "Стр. $cur / $total"
+                                        }
+                                        LokDocumentType.SPREADSHEET ->
+                                            info.partNames.getOrElse(officeActivePart) {
+                                                if (isEn) "Sheet ${officeActivePart + 1}" else "Лист ${officeActivePart + 1}"
+                                            }
+                                        else -> "${officeVisibleIndex.coerceAtLeast(0) + 1}"
+                                    }
+                                    Text(
+                                        text = counterText,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = fg.copy(alpha = 0.86f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .align(Alignment.Center)
+                                            .padding(horizontal = 8.dp)
+                                    )
+                                }
+                            }
+
+                            // Right primary action
+                            Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                                if (document.format.isTextEditable) {
+                                    if (isLargeTextFile) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .clip(pillShape)
+                                                .background(modePillBg)
+                                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Visibility,
+                                                contentDescription = null,
+                                                tint = if (isM3) accent else fg.copy(alpha = 0.8f),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = "${largeTextChunkIndex + 1}/$largeTextChunkCount",
+                                                color = fg,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = {
+                                                typographySheetVisible = false
+                                                isEditing = true
+                                            },
+                                            enabled = workspace != null,
+                                            shape = RoundedCornerShape(viewerChipCorner),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(loc("Править", "Edit"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                } else if (document.format == DocumentFormat.PDF && pdfSession != null) {
                                     val toolsActive = pdfToolsVisible || pdfActiveTool != PdfAnnotationTool.NONE
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1998,70 +2352,79 @@ fun ViewerScreen(
                                     ) {
                                         val contentTint = if (toolsActive) MaterialTheme.colorScheme.onPrimary else (if (isM3) accent else fg)
                                         Icon(
-                                            Icons.Rounded.Draw,
+                                            Icons.Rounded.Edit,
                                             contentDescription = null,
                                             tint = contentTint,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
-                                            text = if (pdfActiveTool != PdfAnnotationTool.NONE) pdfActiveTool.labelRu else "Правка",
+                                            text = if (pdfActiveTool != PdfAnnotationTool.NONE) pdfActiveTool.label(isEn) else loc("Правка", "Edit"),
                                             color = if (toolsActive) MaterialTheme.colorScheme.onPrimary else fg,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     }
-                                }
-                            } else if (document.format.isOffice && officeDocInfo != null) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    if (officeDocInfo!!.type == LokDocumentType.PRESENTATION ||
-                                        officeDocInfo!!.type == LokDocumentType.DRAWING
+                                } else if (document.format.isOffice && officeDocInfo != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        FilledTonalButton(
-                                            onClick = { officePresentationMode = true },
-                                            shape = RoundedCornerShape(viewerChipCorner),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+                                        if (officeDocInfo!!.type == LokDocumentType.PRESENTATION ||
+                                            officeDocInfo!!.type == LokDocumentType.DRAWING
                                         ) {
-                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Показ", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            val totalSlides = officeDocInfo!!.partsCount.coerceAtLeast(1)
+                                            val curSlide = officeVisibleIndex.coerceIn(0, totalSlides - 1) + 1
+                                            Text(
+                                                text = "$curSlide/$totalSlides",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = fg.copy(alpha = 0.80f),
+                                                modifier = Modifier.padding(end = 4.dp)
+                                            )
+                                            FilledTonalButton(
+                                                onClick = { officePresentationMode = true },
+                                                shape = RoundedCornerShape(viewerChipCorner),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(loc("Показ", "Present"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                        Button(
+                                            onClick = { isEditing = true },
+                                            enabled = workspace != null,
+                                            shape = RoundedCornerShape(viewerChipCorner),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(loc("Править", "Edit"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
-                                    Button(
-                                        onClick = { isEditing = true },
-                                        enabled = workspace != null,
-                                        shape = RoundedCornerShape(viewerChipCorner),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                                } else if (document.format != DocumentFormat.UNKNOWN) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .clip(pillShape)
+                                            .background(if (isM3) m3PillBg else Color.Transparent)
+                                            .padding(horizontal = if (isM3) 12.dp else 8.dp, vertical = if (isM3) 8.dp else 4.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(stringResource(R.string.edit), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Icon(
+                                            Icons.Rounded.Visibility,
+                                            contentDescription = null,
+                                            tint = if (isM3) accent else fg.copy(alpha = 0.8f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = loc("Просмотр", "View"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (isM3) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = fg.copy(alpha = 0.90f)
+                                        )
                                     }
-                                }
-                            } else if (document.format != DocumentFormat.UNKNOWN) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .clip(pillShape)
-                                        .background(if (isM3) m3PillBg else Color.Transparent)
-                                        .padding(horizontal = if (isM3) 12.dp else 8.dp, vertical = if (isM3) 8.dp else 4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Visibility,
-                                        contentDescription = null,
-                                        tint = if (isM3) accent else fg.copy(alpha = 0.8f),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "Просмотр",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (isM3) FontWeight.SemiBold else FontWeight.Medium,
-                                        color = fg.copy(alpha = 0.90f)
-                                    )
                                 }
                             }
                         }
@@ -2120,9 +2483,9 @@ fun ViewerScreen(
                             if (selected.isNotBlank()) {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 cm?.setPrimaryClip(ClipData.newPlainText("GlassDocs Office", selected))
-                                snackbarHostState.showSnackbar("Текст скопирован")
+                                snackbarHostState.showSnackbar(loc(isEn, "Текст скопирован", "Copied"))
                             } else {
-                                snackbarHostState.showSnackbar("Дважды тапните по слову, чтобы выделить текст")
+                                snackbarHostState.showSnackbar(loc(isEn, "Дважды нажмите на слово для выделения", "Double-tap a word to select"))
                             }
                         }
                     }
@@ -2132,13 +2495,16 @@ fun ViewerScreen(
             // Office Encrypted Save Warning Dialog (never silently overwrite password-protected Office docs)
             if (officeEncryptedSaveWarning) {
                 AdaptiveDialog(
-                    title = "Документ защищён паролем",
-                    subtitle = "Сохранение через LibreOfficeKit снимет защиту паролем. Чтобы не потерять шифрование оригинала, сохраните изменения в новый файл.",
+                    title = loc("Документ защищён паролем", "Password-protected file"),
+                    subtitle = loc(
+                        "Сохранение снимет пароль. Сохраните копию в новый файл, чтобы не потерять защиту оригинала.",
+                        "Saving will remove the password. Save as a new copy to keep the original encrypted."
+                    ),
                     icon = Icons.Rounded.LockOpen,
                     onDismissRequest = { officeEncryptedSaveWarning = false },
                     actions = {
                         TextButton(onClick = { officeEncryptedSaveWarning = false }) {
-                            Text("Отмена")
+                            Text(loc("Отмена", "Cancel"))
                         }
                         Button(
                             onClick = {
@@ -2146,12 +2512,12 @@ fun ViewerScreen(
                                 saveAsLauncher.launch(document.displayName)
                             }
                         ) {
-                            Text("Сохранить как…")
+                            Text(loc("Сохранить копию", "Save copy"))
                         }
                     }
                 ) {
                     Text(
-                        text = "Исходный зашифрованный файл останется нетронутым.",
+                        text = loc("Исходный файл останется без изменений.", "The original file will remain untouched."),
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalContentColor.current.copy(alpha = 0.78f)
                     )
@@ -2167,7 +2533,7 @@ fun ViewerScreen(
                         scope.launch {
                             suspendRunCatching { openOfficeWithPassword(ws, pwd) }
                                 .onFailure { err ->
-                                    snackbarHostState.showSnackbar(err.localizedMessage ?: "Ошибка открытия документа")
+                                    snackbarHostState.showSnackbar(err.localizedMessage ?: loc(isEn, "Ошибка открытия документа", "Failed to open document"))
                                 }
                         }
                     },
@@ -2198,7 +2564,7 @@ fun ViewerScreen(
                         scope.launch {
                             suspendRunCatching { openPdfWithPassword(ws, pwd) }
                                 .onFailure { err ->
-                                    snackbarHostState.showSnackbar(err.localizedMessage ?: "Ошибка открытия PDF")
+                                    snackbarHostState.showSnackbar(err.localizedMessage ?: loc(isEn, "Ошибка открытия PDF", "Failed to open PDF"))
                                 }
                         }
                     },
@@ -2227,7 +2593,7 @@ fun ViewerScreen(
                     onSave = { noteText ->
                         val colorArgb = pdfActiveColor.argb
                         pdfPendingNoteTarget = null
-                        applyPdfEdit("Заметка добавлена в PDF") { ws, session ->
+                        applyPdfEdit(loc(isEn, "Заметка добавлена", "Note added")) { ws, session ->
                             PdfAnnotationEditor.addNote(
                                 context = context,
                                 file = ws.workingFile,
@@ -2250,7 +2616,7 @@ fun ViewerScreen(
                     note = note,
                     onDelete = {
                         pdfSelectedNote = null
-                        applyPdfEdit("Заметка удалена") { ws, session ->
+                        applyPdfEdit(loc(isEn, "Заметка удалена", "Note deleted")) { ws, session ->
                             PdfAnnotationEditor.deleteNote(
                                 context = context,
                                 file = ws.workingFile,
@@ -2264,19 +2630,19 @@ fun ViewerScreen(
                 )
             }
 
-            val viewerPageSummary = remember(pdfSession, officeDocInfo, isLargeTextFile, largeTextChunkCount) {
+            val viewerPageSummary = remember(pdfSession, officeDocInfo, isLargeTextFile, largeTextChunkCount, isEn) {
                 when {
-                    pdfSession != null -> "${pdfSession!!.pageCount} стр."
+                    pdfSession != null -> loc(isEn, "${pdfSession!!.pageCount} стр.", "${pdfSession!!.pageCount} pages")
                     officeDocInfo != null -> {
                         val info = officeDocInfo!!
                         when (info.type) {
-                            LokDocumentType.PRESENTATION, LokDocumentType.DRAWING -> "${info.partsCount} слайд."
-                            LokDocumentType.SPREADSHEET -> "${info.partsCount} лист."
-                            LokDocumentType.TEXT -> "${info.pageRects.size.coerceAtLeast(1)} стр."
+                            LokDocumentType.PRESENTATION, LokDocumentType.DRAWING -> loc(isEn, "${info.partsCount} слайд.", "${info.partsCount} slides")
+                            LokDocumentType.SPREADSHEET -> loc(isEn, "${info.partsCount} лист.", "${info.partsCount} sheets")
+                            LokDocumentType.TEXT -> loc(isEn, "${info.pageRects.size.coerceAtLeast(1)} стр.", "${info.pageRects.size.coerceAtLeast(1)} pages")
                             else -> null
                         }
                     }
-                    isLargeTextFile -> "$largeTextChunkCount фрагм."
+                    isLargeTextFile -> loc(isEn, "$largeTextChunkCount фрагм.", "$largeTextChunkCount parts")
                     else -> null
                 }
             }
@@ -2292,11 +2658,6 @@ fun ViewerScreen(
                 themeConfig = themeConfig,
                 isDarkSurface = isDarkPage,
                 isPrintPreparing = printPreparing,
-                canEdit = (document.format.isTextEditable && !isLargeTextFile && workspace != null) ||
-                    (document.format.isOffice && officeDocInfo != null && workspace != null),
-                canSlideShow = officeDocInfo?.let {
-                    it.type == LokDocumentType.PRESENTATION || it.type == LokDocumentType.DRAWING
-                } == true,
                 hasPdfSession = pdfSession != null,
                 hasOfficeInfo = officeDocInfo != null,
                 onDismiss = { fileMenuVisible = false },
@@ -2310,30 +2671,8 @@ fun ViewerScreen(
                 onSaveAs = { saveAsLauncher.launch(document.displayName) },
                 onShare = performShare,
                 onUpdateTheme = { transform -> container.themeRepository.update(transform) },
-                onPdfSearch = {
-                    pdfSearchVisible = true
-                    hudVisible = true
-                },
-                onPdfGoToPage = { pdfTocDialogVisible = true },
-                onPdfAnnotations = {
-                    pdfToolsVisible = true
-                    hudVisible = true
-                    if (pdfActiveTool == PdfAnnotationTool.NONE) {
-                        pdfActiveTool = PdfAnnotationTool.SELECT_TEXT
-                    }
-                },
                 onOpenPdfTool = { tool -> onOpenPdfTool(tool) },
                 onOfficeConvertToPdf = performOfficeConvertToPdf,
-                onOfficeSlideShow = { officePresentationMode = true },
-                onOpenTextTypography = {
-                    typographySheetVisible = true
-                    hudVisible = true
-                },
-                onStartEdit = {
-                    typographySheetVisible = false
-                    isEditing = true
-                },
-                onHideHud = { hudVisible = false },
                 onShowFileInfo = { fileInfoVisible = true },
                 onRemoveRecent = { confirmRemoveRecent = true }
             )
@@ -2351,13 +2690,13 @@ fun ViewerScreen(
 
             if (confirmDiscardChanges) {
                 AdaptiveDialog(
-                    title = "Несохранённые изменения",
+                    title = loc("Несохранённые изменения", "Unsaved changes"),
                     subtitle = document.displayName,
                     icon = Icons.Rounded.Save,
                     onDismissRequest = { confirmDiscardChanges = false },
                     actions = {
                         TextButton(onClick = { confirmDiscardChanges = false }) {
-                            Text("Отмена")
+                            Text(loc("Отмена", "Cancel"))
                         }
                         TextButton(
                             onClick = {
@@ -2368,22 +2707,21 @@ fun ViewerScreen(
                                 onClose()
                             }
                         ) {
-                            Text("Не сохранять")
+                            Text(loc("Не сохранять", "Discard"))
                         }
                         Button(
                             shape = RoundedCornerShape(adaptiveChipCornerDp(themeConfig)),
                             onClick = {
                                 confirmDiscardChanges = false
-                                commitPendingInkIfAny()
                                 performSave()
                             }
                         ) {
-                            Text(stringResource(R.string.save))
+                            Text(loc("Сохранить", "Save"))
                         }
                     }
                 ) {
                     Text(
-                        text = "В документе есть несохранённые правки. Сохранить их перед закрытием?",
+                        text = loc("Сохранить правки перед закрытием?", "Save changes before closing?"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2392,13 +2730,13 @@ fun ViewerScreen(
 
             if (confirmRemoveRecent) {
                 AdaptiveDialog(
-                    title = "Убрать из недавних?",
+                    title = loc("Убрать из недавних?", "Remove from recents?"),
                     subtitle = document.displayName,
                     icon = Icons.Rounded.DeleteOutline,
                     onDismissRequest = { confirmRemoveRecent = false },
                     actions = {
                         TextButton(onClick = { confirmRemoveRecent = false }) {
-                            Text("Отмена")
+                            Text(loc("Отмена", "Cancel"))
                         }
                         Button(
                             shape = RoundedCornerShape(adaptiveChipCornerDp(themeConfig)),
@@ -2410,12 +2748,12 @@ fun ViewerScreen(
                                 }
                             }
                         ) {
-                            Text("Убрать")
+                            Text(loc("Убрать", "Remove"))
                         }
                     }
                 ) {
                     Text(
-                        text = "Файл будет удалён только из списка недавних GlassDocs; сам документ на устройстве сохранится.",
+                        text = loc("Сам файл на устройстве сохранится.", "The file on your device will not be deleted."),
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalContentColor.current.copy(alpha = 0.78f)
                     )
@@ -2445,6 +2783,7 @@ internal fun ViewerActionIconButton(
     fg: Color,
     enabled: Boolean = true,
     active: Boolean = false,
+    buttonSize: Dp = 40.dp,
     onClick: () -> Unit
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -2465,7 +2804,7 @@ internal fun ViewerActionIconButton(
     }
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(buttonSize)
             .clip(shape)
             .background(bg)
             .then(borderMod)
@@ -2476,9 +2815,49 @@ internal fun ViewerActionIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = fg,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(if (buttonSize <= 36.dp) 19.dp else 20.dp)
         )
     }
+}
+
+/** Case-insensitive non-overlapping search across a plain text / JSON / code document. */
+internal fun findTextMatches(
+    text: String,
+    query: String,
+    maxMatches: Int = 2000
+): List<IntRange> {
+    if (query.isEmpty() || text.isEmpty()) return emptyList()
+    val matches = mutableListOf<IntRange>()
+    var idx = 0
+    while (idx <= text.length - query.length && matches.size < maxMatches) {
+        val found = text.indexOf(query, startIndex = idx, ignoreCase = true)
+        if (found < 0) break
+        matches.add(found until (found + query.length))
+        idx = found + query.length
+    }
+    return matches
+}
+
+/** Case-insensitive search across streamed lines of a large text/log chunk. */
+internal fun findTextLineMatches(
+    lines: List<String>,
+    query: String,
+    maxMatches: Int = 2000
+): List<Pair<Int, IntRange>> {
+    if (query.isEmpty() || lines.isEmpty()) return emptyList()
+    val matches = mutableListOf<Pair<Int, IntRange>>()
+    for (lineIdx in lines.indices) {
+        val line = lines[lineIdx]
+        var idx = 0
+        while (idx <= line.length - query.length && matches.size < maxMatches) {
+            val found = line.indexOf(query, startIndex = idx, ignoreCase = true)
+            if (found < 0) break
+            matches.add(lineIdx to (found until (found + query.length)))
+            idx = found + query.length
+        }
+        if (matches.size >= maxMatches) break
+    }
+    return matches
 }
 
 @Composable
@@ -2487,7 +2866,12 @@ private fun TextDocumentViewport(
     isEditing: Boolean,
     config: AppThemeConfig,
     isCodeFormat: Boolean,
+    isStructuredText: Boolean,
     oneHandMode: Boolean,
+    searchMatches: List<IntRange>,
+    activeMatchIndex: Int,
+    vScrollState: androidx.compose.foundation.ScrollState,
+    hScrollState: androidx.compose.foundation.ScrollState,
     onTextChange: (String) -> Unit
 ) {
     val textColor = when (config.pageMode) {
@@ -2510,30 +2894,83 @@ private fun TextDocumentViewport(
                 ?: config.defaultDocFont.toFontFamily()
         }
     }
-    val fontSizeSp = config.defaultDocFontSizeSp.sp
-    val lineHeightSp = (config.defaultDocFontSizeSp * config.defaultDocLineHeight).sp
-    val marginDp = config.defaultDocMarginDp.dp
+    val effectiveFontSp = if (isStructuredText) {
+        (config.defaultDocFontSizeSp - 3).coerceIn(10, 24)
+    } else {
+        config.defaultDocFontSizeSp
+    }
+    val fontSizeSp = effectiveFontSp.sp
+    val lineHeightSp = (effectiveFontSp * if (isStructuredText) minOf(config.defaultDocLineHeight, 1.45f) else config.defaultDocLineHeight).sp
+    val outerHorizontalDp = if (isStructuredText) 4.dp else 12.dp
+    val innerHorizontalDp = if (isStructuredText) 8.dp else config.defaultDocMarginDp.dp
+    val wrapLines = !isStructuredText || config.codeWrapLines
     val screenHeightDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+
+    var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
+    val highlightedText = remember(content, searchMatches, activeMatchIndex, accent, onAccent) {
+        if (searchMatches.isEmpty() || content.isEmpty()) {
+            null
+        } else {
+            val activeClamped = activeMatchIndex.coerceIn(0, searchMatches.lastIndex)
+            val otherBg = accent.copy(alpha = 0.26f)
+            buildAnnotatedString {
+                append(content)
+                searchMatches.forEachIndexed { idx, range ->
+                    val start = range.first.coerceIn(0, content.length)
+                    val end = (range.last + 1).coerceIn(start, content.length)
+                    if (end > start) {
+                        addStyle(
+                            style = if (idx == activeClamped) {
+                                SpanStyle(background = accent, color = onAccent, fontWeight = FontWeight.SemiBold)
+                            } else {
+                                SpanStyle(background = otherBg)
+                            },
+                            start = start,
+                            end = end
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val density = LocalDensity.current
+    val matchScrollClearancePx = with(density) { (if (oneHandMode) 84.dp else 156.dp).toPx() }
+    val matchHorizClearancePx = with(density) { 32.dp.toPx() }
+
+    LaunchedEffect(activeMatchIndex, searchMatches, textLayoutResult) {
+        val layout = textLayoutResult ?: return@LaunchedEffect
+        val match = searchMatches.getOrNull(activeMatchIndex) ?: return@LaunchedEffect
+        val offset = match.first.coerceIn(0, (content.length - 1).coerceAtLeast(0))
+        val rect = runCatching { layout.getBoundingBox(offset) }.getOrNull() ?: return@LaunchedEffect
+        vScrollState.animateScrollTo((rect.top - matchScrollClearancePx).toInt().coerceAtLeast(0))
+        if (!wrapLines) {
+            hScrollState.animateScrollTo((rect.left - matchHorizClearancePx).toInt().coerceAtLeast(0))
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(vScrollState)
             .padding(
                 top = if (oneHandMode && !isEditing) 16.dp else 82.dp,
                 bottom = 116.dp,
-                start = 12.dp,
-                end = 12.dp
+                start = outerHorizontalDp,
+                end = outerHorizontalDp
             )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = (screenHeightDp - 220.dp).coerceAtLeast(320.dp))
-                .clip(RoundedCornerShape(adaptiveCornerDp(config)))
+                .clip(RoundedCornerShape(if (isStructuredText) adaptiveCornerDp(config).coerceAtMost(14.dp) else adaptiveCornerDp(config)))
                 .background(cardBg)
-                .padding(horizontal = marginDp, vertical = 20.dp)
+                .padding(horizontal = innerHorizontalDp, vertical = if (isStructuredText) 14.dp else 20.dp)
         ) {
             if (isEditing) {
                 BasicTextField(
@@ -2549,13 +2986,36 @@ private fun TextDocumentViewport(
                     modifier = Modifier.fillMaxWidth()
                 )
             } else {
-                Text(
-                    text = content.ifEmpty { "(Пустой файл)" },
-                    color = textColor,
-                    fontSize = fontSizeSp,
-                    lineHeight = lineHeightSp,
-                    fontFamily = fontFamily
-                )
+                val textModifier = if (!wrapLines) {
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(hScrollState)
+                } else {
+                    Modifier.fillMaxWidth()
+                }
+                if (highlightedText != null) {
+                    Text(
+                        text = highlightedText,
+                        color = textColor,
+                        fontSize = fontSizeSp,
+                        lineHeight = lineHeightSp,
+                        fontFamily = fontFamily,
+                        softWrap = wrapLines,
+                        onTextLayout = { textLayoutResult = it },
+                        modifier = textModifier
+                    )
+                } else {
+                    Text(
+                        text = content.ifEmpty { loc("(Пустой файл)", "(Empty file)") },
+                        color = textColor,
+                        fontSize = fontSizeSp,
+                        lineHeight = lineHeightSp,
+                        fontFamily = fontFamily,
+                        softWrap = wrapLines,
+                        onTextLayout = { textLayoutResult = it },
+                        modifier = textModifier
+                    )
+                }
             }
         }
     }
@@ -2569,7 +3029,12 @@ private fun LargeTextDocumentViewport(
     totalBytes: Long,
     config: AppThemeConfig,
     isCodeFormat: Boolean,
+    isStructuredText: Boolean,
     oneHandMode: Boolean,
+    searchMatches: List<Pair<Int, IntRange>>,
+    activeMatchIndex: Int,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    hScrollState: androidx.compose.foundation.ScrollState,
     onSelectChunk: (Int) -> Unit
 ) {
     val textColor = when (config.pageMode) {
@@ -2592,106 +3057,180 @@ private fun LargeTextDocumentViewport(
                 ?: config.defaultDocFont.toFontFamily()
         }
     }
-    val fontSizeSp = config.defaultDocFontSizeSp.sp
-    val lineHeightSp = (config.defaultDocFontSizeSp * config.defaultDocLineHeight).sp
-    val marginDp = config.defaultDocMarginDp.dp
-    val listState = rememberLazyListState()
+    val effectiveFontSp = if (isStructuredText) {
+        (config.defaultDocFontSizeSp - 3).coerceIn(10, 24)
+    } else {
+        config.defaultDocFontSizeSp
+    }
+    val fontSizeSp = effectiveFontSp.sp
+    val lineHeightSp = (effectiveFontSp * if (isStructuredText) minOf(config.defaultDocLineHeight, 1.45f) else config.defaultDocLineHeight).sp
+    val outerHorizontalDp = if (isStructuredText) 4.dp else 12.dp
+    val innerHorizontalDp = if (isStructuredText) 8.dp else config.defaultDocMarginDp.dp
+    val wrapLines = !isStructuredText || config.codeWrapLines
+
+    val matchesByLine = remember(searchMatches) {
+        searchMatches.withIndex().groupBy { it.value.first }
+    }
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
 
     LaunchedEffect(chunkIndex) {
         listState.scrollToItem(0)
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(
-            top = if (oneHandMode) 16.dp else 82.dp,
-            bottom = 124.dp,
-            start = 12.dp,
-            end = 12.dp
+    val density = LocalDensity.current
+    val largeMatchClearancePx = with(density) { (if (oneHandMode) 76.dp else 148.dp).toPx().toInt() }
+
+    LaunchedEffect(activeMatchIndex, searchMatches) {
+        val active = searchMatches.getOrNull(activeMatchIndex) ?: return@LaunchedEffect
+        // +1 accounts for the "large_text_banner" header item; negative offset keeps line below the floating search bar
+        listState.animateScrollToItem(
+            index = (active.first + 1).coerceAtLeast(0),
+            scrollOffset = -largeMatchClearancePx
         )
-    ) {
-        item(key = "large_text_banner") {
-            Column(
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val viewportWidth = maxWidth
+        val maxLineChars = remember(lines) { lines.maxOfOrNull { it.length } ?: 0 }
+        val unwrappedWidth = remember(viewportWidth, maxLineChars, effectiveFontSp) {
+            val estimatedDp = (maxLineChars * effectiveFontSp * 0.66f + 44f).dp
+            maxOf(viewportWidth, estimatedDp.coerceAtMost(4200.dp))
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (!wrapLines) Modifier.horizontalScroll(hScrollState) else Modifier)
+        ) {
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp)
-                    .clip(RoundedCornerShape(adaptiveCornerDp(config)))
-                    .background(cardBg)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .then(if (!wrapLines) Modifier.width(unwrappedWidth) else Modifier.fillMaxWidth())
+                    .fillMaxSize()
+                    .statusBarsPadding(),
+                contentPadding = PaddingValues(
+                    top = if (oneHandMode) 16.dp else 82.dp,
+                    bottom = 124.dp,
+                    start = outerHorizontalDp,
+                    end = outerHorizontalDp
+                )
             ) {
-                Text(
-                    text = "Большой текстовый файл (${formatSize(totalBytes)}) • потоковое чтение",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = textColor
-                )
-                Text(
-                    text = "Загружается частями по 128 КБ для защиты памяти. Часть ${chunkIndex + 1} из $chunkCount.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = textColor.copy(alpha = 0.72f)
-                )
-                if (chunkCount > 1) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                item(key = "large_text_banner") {
+                    Column(
+                        modifier = Modifier
+                            .width(viewportWidth - outerHorizontalDp * 2)
+                            .padding(bottom = 10.dp)
+                            .clip(RoundedCornerShape(adaptiveCornerDp(config)))
+                            .background(cardBg)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        FilledTonalButton(
-                            onClick = { onSelectChunk(chunkIndex - 1) },
-                            enabled = chunkIndex > 0,
-                            shape = RoundedCornerShape(adaptiveChipCornerDp(config)),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("◀ Назад", fontSize = 12.sp)
-                        }
-                        FilledTonalButton(
-                            onClick = { onSelectChunk(chunkIndex + 1) },
-                            enabled = chunkIndex < chunkCount - 1,
-                            shape = RoundedCornerShape(adaptiveChipCornerDp(config)),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Вперёд ▶", fontSize = 12.sp)
+                        Text(
+                            text = loc(
+                                "Большой файл (${formatSize(totalBytes, false)}) • часть ${chunkIndex + 1} из $chunkCount",
+                                "Large file (${formatSize(totalBytes, true)}) • part ${chunkIndex + 1} of $chunkCount"
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = textColor
+                        )
+                        if (chunkCount > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = { onSelectChunk(chunkIndex - 1) },
+                                    enabled = chunkIndex > 0,
+                                    shape = RoundedCornerShape(adaptiveChipCornerDp(config)),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(loc("◀ Назад", "◀ Prev"), fontSize = 12.sp)
+                                }
+                                FilledTonalButton(
+                                    onClick = { onSelectChunk(chunkIndex + 1) },
+                                    enabled = chunkIndex < chunkCount - 1,
+                                    shape = RoundedCornerShape(adaptiveChipCornerDp(config)),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(loc("Вперёд ▶", "Next ▶"), fontSize = 12.sp)
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
 
-        itemsIndexed(
-            items = lines,
-            key = { idx, _ -> "chunk_${chunkIndex}_line_$idx" }
-        ) { idx, line ->
-            val topCorner = if (idx == 0) adaptiveCornerDp(config) else 0.dp
-            val bottomCorner = if (idx == lines.lastIndex) adaptiveCornerDp(config) else 0.dp
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(
-                        RoundedCornerShape(
-                            topStart = topCorner,
-                            topEnd = topCorner,
-                            bottomStart = bottomCorner,
-                            bottomEnd = bottomCorner
-                        )
-                    )
-                    .background(cardBg)
-                    .padding(
-                        start = marginDp,
-                        end = marginDp,
-                        top = if (idx == 0) 16.dp else 0.dp,
-                        bottom = if (idx == lines.lastIndex) 16.dp else 0.dp
-                    )
-            ) {
-                Text(
-                    text = line.ifEmpty { " " },
-                    color = textColor,
-                    fontSize = fontSizeSp,
-                    lineHeight = lineHeightSp,
-                    fontFamily = fontFamily
-                )
+                itemsIndexed(
+                    items = lines,
+                    key = { idx, _ -> "chunk_${chunkIndex}_line_$idx" }
+                ) { idx, line ->
+                    val cornerCap = if (isStructuredText) adaptiveCornerDp(config).coerceAtMost(14.dp) else adaptiveCornerDp(config)
+                    val topCorner = if (idx == 0) cornerCap else 0.dp
+                    val bottomCorner = if (idx == lines.lastIndex) cornerCap else 0.dp
+                    val lineHits = matchesByLine[idx]
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(
+                                RoundedCornerShape(
+                                    topStart = topCorner,
+                                    topEnd = topCorner,
+                                    bottomStart = bottomCorner,
+                                    bottomEnd = bottomCorner
+                                )
+                            )
+                            .background(cardBg)
+                            .padding(
+                                start = innerHorizontalDp,
+                                end = innerHorizontalDp,
+                                top = if (idx == 0) 14.dp else 0.dp,
+                                bottom = if (idx == lines.lastIndex) 14.dp else 0.dp
+                            )
+                    ) {
+                        if (lineHits.isNullOrEmpty()) {
+                            Text(
+                                text = line.ifEmpty { " " },
+                                color = textColor,
+                                fontSize = fontSizeSp,
+                                lineHeight = lineHeightSp,
+                                fontFamily = fontFamily,
+                                softWrap = wrapLines
+                            )
+                        } else {
+                            val annotated = remember(line, lineHits, activeMatchIndex, accent, onAccent) {
+                                val otherBg = accent.copy(alpha = 0.26f)
+                                buildAnnotatedString {
+                                    append(line)
+                                    lineHits.forEach { indexed ->
+                                        val range = indexed.value.second
+                                        val start = range.first.coerceIn(0, line.length)
+                                        val end = (range.last + 1).coerceIn(start, line.length)
+                                        if (end > start) {
+                                            addStyle(
+                                                style = if (indexed.index == activeMatchIndex) {
+                                                    SpanStyle(background = accent, color = onAccent, fontWeight = FontWeight.SemiBold)
+                                                } else {
+                                                    SpanStyle(background = otherBg)
+                                                },
+                                                start = start,
+                                                end = end
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                text = annotated,
+                                color = textColor,
+                                fontSize = fontSizeSp,
+                                lineHeight = lineHeightSp,
+                                fontFamily = fontFamily,
+                                softWrap = wrapLines
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -2777,10 +3316,12 @@ private fun OfficeEnginePlaceholder(
                 )
                 Text(
                     text = if (lokInstalled) {
-                        "LibreOfficeKit (:doc_engine) загружен — готов к рендеру документа."
+                        loc("Готово к просмотру документа.", "Ready to view document.")
                     } else {
-                        "Нативный движок LibreOfficeKit (liblo-native-code.so) не найден в сборке APK.\n" +
-                            "Просмотр ${document.format.extension.uppercase()} недоступен на этой архитектуре."
+                        loc(
+                            "Просмотр ${document.badgeLabel()} недоступен на этом устройстве.",
+                            "Viewing ${document.badgeLabel()} is unavailable on this device."
+                        )
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = fg.copy(alpha = 0.72f)

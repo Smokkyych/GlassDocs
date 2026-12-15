@@ -58,26 +58,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
-import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.MergeType
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Draw
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.FormatSize
-import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Print
-import androidx.compose.material.icons.rounded.SaveAs
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -119,20 +111,26 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.core.graphics.withTranslation
 import com.smokkych.glassdocs.core.files.DocumentCategory
 import com.smokkych.glassdocs.core.files.DocumentFormat
 import com.smokkych.glassdocs.core.files.DocumentItem
 import com.smokkych.glassdocs.core.files.DocumentSource
 import com.smokkych.glassdocs.core.files.FileSafetyUtils
 import com.smokkych.glassdocs.core.ui.AdaptiveDialog
+import com.smokkych.glassdocs.core.ui.AdaptiveLoadingIndicator
 import com.smokkych.glassdocs.core.ui.AdaptiveSwitch
+import com.smokkych.glassdocs.core.ui.AppLocaleState
 import com.smokkych.glassdocs.core.ui.AppThemeConfig
 import com.smokkych.glassdocs.core.ui.GlassSurface
+import com.smokkych.glassdocs.core.ui.LocalIsEnglish
 import com.smokkych.glassdocs.core.ui.PageReadingMode
 import com.smokkych.glassdocs.core.ui.UiStyle
 import com.smokkych.glassdocs.core.ui.adaptiveBadgeShape
 import com.smokkych.glassdocs.core.ui.adaptiveChipCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveCornerDp
+import com.smokkych.glassdocs.core.ui.adaptiveMorphingChipCornerDp
+import com.smokkych.glassdocs.core.ui.loc
 import com.smokkych.glassdocs.engine.pdf.PdfDocumentSession
 import com.smokkych.glassdocs.engine.pdf.PdfOpenResult
 import kotlinx.coroutines.CancellationException
@@ -245,7 +243,9 @@ internal object DocumentPrintHelper {
             clipData = ClipData.newRawUri(document.displayName, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(sendIntent, "Поделиться файлом"))
+        context.startActivity(
+            Intent.createChooser(sendIntent, loc(AppLocaleState.isEnglish, "Поделиться файлом", "Share file"))
+        )
     }
 }
 
@@ -270,7 +270,7 @@ private class PdfFilePrintAdapter(
         }
         val job = ioScope.launch {
             if (!pdfFile.exists() || pdfFile.length() <= 0L) {
-                callback?.onLayoutFailed("Файл для печати недоступен")
+                callback?.onLayoutFailed(loc(AppLocaleState.isEnglish, "Файл для печати недоступен", "Print file unavailable"))
                 return@launch
             }
             val info = PrintDocumentInfo.Builder(documentName)
@@ -292,7 +292,7 @@ private class PdfFilePrintAdapter(
         callback: WriteResultCallback?
     ) {
         if (destination == null) {
-            callback?.onWriteFailed("Не удалось открыть поток печати")
+            callback?.onWriteFailed(loc(AppLocaleState.isEnglish, "Не удалось открыть поток печати", "Unable to open print stream"))
             return
         }
         val job = ioScope.launch {
@@ -316,7 +316,7 @@ private class PdfFilePrintAdapter(
             } catch (_: CancellationException) {
                 callback?.onWriteCancelled()
             } catch (e: Exception) {
-                callback?.onWriteFailed(e.localizedMessage ?: "Ошибка печати PDF")
+                callback?.onWriteFailed(e.localizedMessage ?: loc(AppLocaleState.isEnglish, "Ошибка печати PDF", "PDF print error"))
             }
         }
         cancellationSignal?.setOnCancelListener {
@@ -349,7 +349,9 @@ private class PdfSessionPrintAdapter(
         ownSession?.let { return it }
         return when (val res = PdfDocumentSession.open(appContext, pdfSnapshotFile, password)) {
             is PdfOpenResult.Success -> res.session.also { ownSession = it }
-            is PdfOpenResult.PasswordRequired -> throw SecurityException("Неверный пароль PDF для печати")
+            is PdfOpenResult.PasswordRequired -> throw SecurityException(
+                loc(AppLocaleState.isEnglish, "Неверный пароль PDF для печати", "Invalid PDF password for printing")
+            )
         }
     }
 
@@ -374,7 +376,7 @@ private class PdfSessionPrintAdapter(
                 }
                 val total = session.pageCount
                 if (total <= 0) {
-                    callback?.onLayoutFailed("PDF не содержит страниц")
+                    callback?.onLayoutFailed(loc(AppLocaleState.isEnglish, "PDF не содержит страниц", "PDF has no pages"))
                     return@launch
                 }
                 val info = PrintDocumentInfo.Builder(documentName)
@@ -385,7 +387,9 @@ private class PdfSessionPrintAdapter(
             } catch (_: CancellationException) {
                 callback?.onLayoutCancelled()
             } catch (e: Exception) {
-                callback?.onLayoutFailed(e.localizedMessage ?: "Не удалось подготовить PDF к печати")
+                callback?.onLayoutFailed(
+                    e.localizedMessage ?: loc(AppLocaleState.isEnglish, "Не удалось подготовить PDF к печати", "Failed to prepare PDF for printing")
+                )
             }
         }
         cancellationSignal?.setOnCancelListener {
@@ -400,7 +404,7 @@ private class PdfSessionPrintAdapter(
         callback: WriteResultCallback?
     ) {
         if (destination == null) {
-            callback?.onWriteFailed("Не удалось открыть поток печати")
+            callback?.onWriteFailed(loc(AppLocaleState.isEnglish, "Не удалось открыть поток печати", "Unable to open print stream"))
             return
         }
         val attrsSnapshot = printAttrs
@@ -441,7 +445,7 @@ private class PdfSessionPrintAdapter(
             } catch (_: CancellationException) {
                 callback?.onWriteCancelled()
             } catch (e: Exception) {
-                callback?.onWriteFailed(e.localizedMessage ?: "Ошибка печати PDF")
+                callback?.onWriteFailed(e.localizedMessage ?: loc(AppLocaleState.isEnglish, "Ошибка печати PDF", "PDF print error"))
             } finally {
                 pdfDoc.close()
             }
@@ -497,7 +501,7 @@ private class TextFilePrintAdapter(
         val job = ioScope.launch {
             try {
                 if (!textSnapshotFile.exists()) {
-                    callback?.onLayoutFailed("Файл недоступен")
+                    callback?.onLayoutFailed(loc(AppLocaleState.isEnglish, "Файл недоступен", "File unavailable"))
                     return@launch
                 }
                 val mediaSize = attrsSnapshot.mediaSize ?: PrintAttributes.MediaSize.ISO_A4
@@ -519,8 +523,10 @@ private class TextFilePrintAdapter(
                 val paint = createTextPaint()
                 val rawText = runCatching {
                     val maxBytes = 2 * 1024 * 1024
+                    val fileLen = textSnapshotFile.length()
+                    val truncated = fileLen > maxBytes.toLong()
                     FileInputStream(textSnapshotFile).use { fis ->
-                        val buf = ByteArray(minOf(textSnapshotFile.length(), maxBytes.toLong()).toInt().coerceAtLeast(0))
+                        val buf = ByteArray(minOf(fileLen, maxBytes.toLong()).toInt().coerceAtLeast(0))
                         var readTotal = 0
                         while (readTotal < buf.size) {
                             if (cancellationSignal?.isCanceled == true) {
@@ -531,7 +537,37 @@ private class TextFilePrintAdapter(
                             if (n <= 0) break
                             readTotal += n
                         }
-                        String(buf, 0, readTotal, Charsets.UTF_8)
+                        // Avoid splitting a multi-byte UTF-8 character at the 2 MB truncation boundary
+                        var safeLen = readTotal
+                        if (truncated && safeLen > 0) {
+                            var trail = safeLen - 1
+                            while (trail >= 0 && (buf[trail].toInt() and 0xC0) == 0x80) {
+                                trail--
+                            }
+                            if (trail >= 0) {
+                                val lead = buf[trail].toInt() and 0xFF
+                                val expectedBytes = when {
+                                    (lead and 0x80) == 0 -> 1
+                                    (lead and 0xE0) == 0xC0 -> 2
+                                    (lead and 0xF0) == 0xE0 -> 3
+                                    (lead and 0xF8) == 0xF0 -> 4
+                                    else -> 1
+                                }
+                                if (safeLen - trail < expectedBytes) {
+                                    safeLen = trail
+                                }
+                            }
+                        }
+                        val decoded = String(buf, 0, safeLen, Charsets.UTF_8)
+                        if (truncated) {
+                            decoded + loc(
+                                AppLocaleState.isEnglish,
+                                "\n\n[… текст сокращён для печати (лимит 2 МБ)]",
+                                "\n\n[… text truncated for printing (2 MB limit)]"
+                            )
+                        } else {
+                            decoded
+                        }
                     }
                 }.getOrDefault("")
 
@@ -574,7 +610,7 @@ private class TextFilePrintAdapter(
             } catch (_: CancellationException) {
                 callback?.onLayoutCancelled()
             } catch (e: Exception) {
-                callback?.onLayoutFailed(e.localizedMessage ?: "Ошибка разметки текста")
+                callback?.onLayoutFailed(e.localizedMessage ?: loc(AppLocaleState.isEnglish, "Ошибка разметки текста", "Text layout error"))
             }
         }
         cancellationSignal?.setOnCancelListener {
@@ -589,12 +625,12 @@ private class TextFilePrintAdapter(
         callback: WriteResultCallback?
     ) {
         if (destination == null) {
-            callback?.onWriteFailed("Не удалось открыть поток печати")
+            callback?.onWriteFailed(loc(AppLocaleState.isEnglish, "Не удалось открыть поток печати", "Unable to open print stream"))
             return
         }
         val data = paginated
         if (data == null) {
-            callback?.onWriteFailed("Разметка печати не готова")
+            callback?.onWriteFailed(loc(AppLocaleState.isEnglish, "Разметка печати не готова", "Print layout not ready"))
             return
         }
         val attrsSnapshot = printAttrs
@@ -614,11 +650,10 @@ private class TextFilePrintAdapter(
                         val lastLine = range.last.coerceAtMost(data.layout.lineCount - 1)
                         val sliceTop = data.layout.getLineTop(range.first)
                         val sliceBottom = data.layout.getLineBottom(lastLine)
-                        canvas.save()
-                        canvas.translate(data.marginX, data.marginY - sliceTop.toFloat())
-                        canvas.clipRect(0, sliceTop, data.contentWidth, sliceBottom)
-                        data.layout.draw(canvas)
-                        canvas.restore()
+                        canvas.withTranslation(data.marginX, data.marginY - sliceTop.toFloat()) {
+                            clipRect(0, sliceTop, data.contentWidth, sliceBottom)
+                            data.layout.draw(this)
+                        }
                     }
                     pdfDoc.finishPage(page)
                 }
@@ -630,7 +665,7 @@ private class TextFilePrintAdapter(
             } catch (_: CancellationException) {
                 callback?.onWriteCancelled()
             } catch (e: Exception) {
-                callback?.onWriteFailed(e.localizedMessage ?: "Ошибка печати текста")
+                callback?.onWriteFailed(e.localizedMessage ?: loc(AppLocaleState.isEnglish, "Ошибка печати текста", "Text print error"))
             } finally {
                 pdfDoc.close()
             }
@@ -699,8 +734,6 @@ internal fun ViewerFileMenuSheet(
     themeConfig: AppThemeConfig,
     isDarkSurface: Boolean,
     isPrintPreparing: Boolean,
-    canEdit: Boolean,
-    canSlideShow: Boolean,
     hasPdfSession: Boolean,
     hasOfficeInfo: Boolean,
     onDismiss: () -> Unit,
@@ -710,15 +743,8 @@ internal fun ViewerFileMenuSheet(
     onSaveAs: () -> Unit,
     onShare: () -> Unit,
     onUpdateTheme: ((AppThemeConfig) -> AppThemeConfig) -> Unit,
-    onPdfSearch: () -> Unit,
-    onPdfGoToPage: () -> Unit,
-    onPdfAnnotations: () -> Unit,
     onOpenPdfTool: (PdfToolkitTool) -> Unit,
     onOfficeConvertToPdf: () -> Unit,
-    onOfficeSlideShow: () -> Unit,
-    onOpenTextTypography: () -> Unit,
-    onStartEdit: () -> Unit,
-    onHideHud: () -> Unit,
     onShowFileInfo: () -> Unit,
     onRemoveRecent: () -> Unit
 ) {
@@ -862,11 +888,12 @@ internal fun ViewerFileMenuSheet(
                 SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(Date(document.lastModifiedMs))
             } else null
         }
+        val isEn = LocalIsEnglish.current
         val sizeBytes = workingFileSizeBytes.takeIf { it > 0L } ?: document.sizeBytes
-        val subtitleText = remember(dateText, sizeBytes, pageSummary) {
+        val subtitleText = remember(dateText, sizeBytes, pageSummary, isEn) {
             buildList {
                 if (dateText != null) add(dateText)
-                if (sizeBytes > 0L) add(formatSize(sizeBytes))
+                if (sizeBytes > 0L) add(formatSize(sizeBytes, isEn))
                 if (!pageSummary.isNullOrBlank()) add(pageSummary)
             }.joinToString(" • ")
         }
@@ -1084,7 +1111,7 @@ internal fun ViewerFileMenuSheet(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = document.format.extension.uppercase().take(4).ifBlank { "DOC" },
+                                        text = document.badgeLabel(),
                                         color = Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold
@@ -1112,7 +1139,7 @@ internal fun ViewerFileMenuSheet(
                                 IconButton(onClick = onToggleFavorite) {
                                     Icon(
                                         imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                                        contentDescription = "Избранное",
+                                        contentDescription = loc("Избранное", "Favorite"),
                                         tint = if (isFavorite) Color(0xFFF59E0B) else secondaryFg
                                     )
                                 }
@@ -1154,14 +1181,15 @@ internal fun ViewerFileMenuSheet(
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
 
-                        // 4 Quick Action Square Tiles (Print / Save As / Quick Settings / Share)
+                        // 4 Quick Action Square Tiles (Print / Save As / View / Share)
+                        val isEn = LocalIsEnglish.current
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             ViewerMenuQuickTile(
                                 icon = Icons.Rounded.Print,
-                                label = "Печать",
+                                label = loc("Печать", "Print"),
                                 busy = isPrintPreparing,
                                 active = false,
                                 tileBg = tileBg,
@@ -1173,8 +1201,8 @@ internal fun ViewerFileMenuSheet(
                                 onClick = onPrint
                             )
                             ViewerMenuQuickTile(
-                                icon = Icons.Rounded.SaveAs,
-                                label = "Сохранить",
+                                icon = Icons.Rounded.SaveAlt,
+                                label = loc("Сохранить", "Save copy"),
                                 busy = false,
                                 active = false,
                                 tileBg = tileBg,
@@ -1190,7 +1218,7 @@ internal fun ViewerFileMenuSheet(
                             )
                             ViewerMenuQuickTile(
                                 icon = Icons.Rounded.Tune,
-                                label = "Настройки",
+                                label = loc("Вид", "View"),
                                 busy = false,
                                 active = showQuickSettings,
                                 tileBg = tileBg,
@@ -1203,7 +1231,7 @@ internal fun ViewerFileMenuSheet(
                             )
                             ViewerMenuQuickTile(
                                 icon = Icons.Rounded.Share,
-                                label = "Поделиться",
+                                label = loc("Поделиться", "Share"),
                                 busy = false,
                                 active = false,
                                 tileBg = tileBg,
@@ -1219,9 +1247,9 @@ internal fun ViewerFileMenuSheet(
                             )
                         }
 
-                        HorizontalDivider(color = fg.copy(alpha = 0.10f))
+                        HorizontalDivider(color = fg.copy(alpha = 0.14f))
 
-                        // Switchable body: Quick Settings vs Actions List
+                        // Switchable body: Quick View Settings vs Actions List
                         AnimatedContent(
                             targetState = showQuickSettings,
                             transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
@@ -1230,7 +1258,7 @@ internal fun ViewerFileMenuSheet(
                             if (inQuickSettings) {
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text(
-                                        text = "Режим чтения",
+                                        text = loc("Режим чтения", "Reading mode"),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = secondaryFg
@@ -1240,13 +1268,13 @@ internal fun ViewerFileMenuSheet(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         val modes = listOf(
-                                            PageReadingMode.ORIGINAL to "Светлая",
-                                            PageReadingMode.SMART_DARK to "Smart Dark",
-                                            PageReadingMode.SEPIA to "Сепия"
+                                            PageReadingMode.ORIGINAL to loc("Светлая", "Light"),
+                                            PageReadingMode.SMART_DARK to loc("Тёмная", "Dark"),
+                                            PageReadingMode.SEPIA to loc("Сепия", "Sepia")
                                         )
                                         modes.forEach { (mode, label) ->
                                             val selected = themeConfig.pageMode == mode
-                                            val shape = RoundedCornerShape(chipCorner)
+                                            val shape = RoundedCornerShape(adaptiveMorphingChipCornerDp(themeConfig, selected))
                                             Box(
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -1268,7 +1296,7 @@ internal fun ViewerFileMenuSheet(
                                     }
 
                                     Text(
-                                        text = "Стиль приложения",
+                                        text = loc("Стиль интерфейса", "Interface style"),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = secondaryFg
@@ -1281,7 +1309,7 @@ internal fun ViewerFileMenuSheet(
                                     ) {
                                         UiStyle.entries.forEach { st ->
                                             val selected = themeConfig.style == st
-                                            val shape = RoundedCornerShape(chipCorner)
+                                            val shape = RoundedCornerShape(adaptiveMorphingChipCornerDp(themeConfig, selected))
                                             Box(
                                                 modifier = Modifier
                                                     .clip(shape)
@@ -1290,7 +1318,7 @@ internal fun ViewerFileMenuSheet(
                                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                                             ) {
                                                 Text(
-                                                    text = st.labelRu,
+                                                    text = st.label(isEn),
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = if (selected) MaterialTheme.colorScheme.onPrimary else fg
@@ -1306,7 +1334,7 @@ internal fun ViewerFileMenuSheet(
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Text(
-                                                text = "Размер шрифта: ${themeConfig.defaultDocFontSizeSp} sp",
+                                                text = loc("Размер текста: ${themeConfig.defaultDocFontSizeSp}", "Text size: ${themeConfig.defaultDocFontSizeSp}"),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = fg
                                             )
@@ -1326,19 +1354,13 @@ internal fun ViewerFileMenuSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Управление одной рукой",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                color = fg
-                                            )
-                                            Text(
-                                                text = "Все кнопки в нижней панели",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = secondaryFg
-                                            )
-                                        }
+                                        Text(
+                                            text = loc("Управление одной рукой", "One-hand mode"),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = fg,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         AdaptiveSwitch(
                                             checked = themeConfig.viewerOneHandMode,
                                             onCheckedChange = { checked ->
@@ -1352,19 +1374,13 @@ internal fun ViewerFileMenuSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Полный экран при открытии",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                color = fg
-                                            )
-                                            Text(
-                                                text = "Скрывать панели автоматически",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = secondaryFg
-                                            )
-                                        }
+                                        Text(
+                                            text = loc("Полный экран при открытии", "Open fullscreen"),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = fg,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         AdaptiveSwitch(
                                             checked = themeConfig.viewerStartImmersive,
                                             onCheckedChange = { checked ->
@@ -1374,12 +1390,15 @@ internal fun ViewerFileMenuSheet(
                                     }
                                 }
                             } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    // Format-specific actions
-                                    if (document.format == DocumentFormat.PDF && hasPdfSession) {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    // Group 1: Format-specific tools
+                                    val showPdfTools = document.format == DocumentFormat.PDF && hasPdfSession
+                                    val showOfficeTools = document.format.isOffice && hasOfficeInfo
+
+                                    if (showPdfTools) {
                                         ViewerMenuActionRow(
                                             icon = Icons.Rounded.Image,
-                                            label = "PDF в изображения",
+                                            label = loc("PDF в изображения", "PDF to images"),
                                             fg = fg,
                                             cornerDp = chipCorner,
                                             onClick = {
@@ -1389,7 +1408,7 @@ internal fun ViewerFileMenuSheet(
                                         )
                                         ViewerMenuActionRow(
                                             icon = Icons.AutoMirrored.Rounded.MergeType,
-                                            label = "Слияние PDF-файлов",
+                                            label = loc("Слияние PDF", "Merge PDFs"),
                                             fg = fg,
                                             cornerDp = chipCorner,
                                             onClick = {
@@ -1399,7 +1418,7 @@ internal fun ViewerFileMenuSheet(
                                         )
                                         ViewerMenuActionRow(
                                             icon = Icons.AutoMirrored.Rounded.CallSplit,
-                                            label = "Разделение PDF-файлов",
+                                            label = loc("Разделение PDF", "Split PDF"),
                                             fg = fg,
                                             cornerDp = chipCorner,
                                             onClick = {
@@ -1407,44 +1426,10 @@ internal fun ViewerFileMenuSheet(
                                                 onOpenPdfTool(PdfToolkitTool.SPLIT_PDF)
                                             }
                                         )
-                                        HorizontalDivider(
-                                            color = fg.copy(alpha = 0.08f),
-                                            modifier = Modifier.padding(vertical = 4.dp)
-                                        )
-                                        ViewerMenuActionRow(
-                                            icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
-                                            label = "Перейти на страницу",
-                                            fg = fg,
-                                            cornerDp = chipCorner,
-                                            onClick = {
-                                                onDismiss()
-                                                onPdfGoToPage()
-                                            }
-                                        )
-                                        ViewerMenuActionRow(
-                                            icon = Icons.Rounded.Search,
-                                            label = "Поиск по тексту PDF",
-                                            fg = fg,
-                                            cornerDp = chipCorner,
-                                            onClick = {
-                                                onDismiss()
-                                                onPdfSearch()
-                                            }
-                                        )
-                                        ViewerMenuActionRow(
-                                            icon = Icons.Rounded.Draw,
-                                            label = "Аннотации и выделение",
-                                            fg = fg,
-                                            cornerDp = chipCorner,
-                                            onClick = {
-                                                onDismiss()
-                                                onPdfAnnotations()
-                                            }
-                                        )
-                                    } else if (document.format.isOffice && hasOfficeInfo) {
+                                    } else if (showOfficeTools) {
                                         ViewerMenuActionRow(
                                             icon = Icons.Rounded.PictureAsPdf,
-                                            label = "Конвертировать в PDF",
+                                            label = loc("Конвертировать в PDF", "Convert to PDF"),
                                             fg = fg,
                                             cornerDp = chipCorner,
                                             onClick = {
@@ -1452,73 +1437,20 @@ internal fun ViewerFileMenuSheet(
                                                 onOfficeConvertToPdf()
                                             }
                                         )
-                                        if (canSlideShow) {
-                                            ViewerMenuActionRow(
-                                                icon = Icons.Rounded.PlayArrow,
-                                                label = "Режим презентации",
-                                                fg = fg,
-                                                cornerDp = chipCorner,
-                                                onClick = {
-                                                    onDismiss()
-                                                    onOfficeSlideShow()
-                                                }
-                                            )
-                                        }
-                                        if (canEdit) {
-                                            ViewerMenuActionRow(
-                                                icon = Icons.Rounded.Edit,
-                                                label = "Редактировать документ",
-                                                fg = fg,
-                                                cornerDp = chipCorner,
-                                                onClick = {
-                                                    onDismiss()
-                                                    onStartEdit()
-                                                }
-                                            )
-                                        }
-                                    } else if (document.format.isTextEditable) {
-                                        ViewerMenuActionRow(
-                                            icon = Icons.Rounded.FormatSize,
-                                            label = "Шрифт и типографика",
-                                            fg = fg,
-                                            cornerDp = chipCorner,
-                                            onClick = {
-                                                onDismiss()
-                                                onOpenTextTypography()
-                                            }
-                                        )
-                                        if (canEdit) {
-                                            ViewerMenuActionRow(
-                                                icon = Icons.Rounded.Edit,
-                                                label = "Редактировать текст",
-                                                fg = fg,
-                                                cornerDp = chipCorner,
-                                                onClick = {
-                                                    onDismiss()
-                                                    onStartEdit()
-                                                }
-                                            )
-                                        }
                                     }
 
-                                    HorizontalDivider(
-                                        color = fg.copy(alpha = 0.08f),
-                                        modifier = Modifier.padding(vertical = 4.dp)
-                                    )
+                                    // Distinct visual divider separating format tools from file entry actions
+                                    if (showPdfTools || showOfficeTools) {
+                                        HorizontalDivider(
+                                            color = fg.copy(alpha = 0.22f),
+                                            modifier = Modifier.padding(vertical = 8.dp)
+                                        )
+                                    }
 
-                                    ViewerMenuActionRow(
-                                        icon = Icons.Rounded.Fullscreen,
-                                        label = "Скрыть панели (Полный экран)",
-                                        fg = fg,
-                                        cornerDp = chipCorner,
-                                        onClick = {
-                                            onDismiss()
-                                            onHideHud()
-                                        }
-                                    )
+                                    // Group 2: File entry actions
                                     ViewerMenuActionRow(
                                         icon = Icons.Rounded.Info,
-                                        label = "Данные",
+                                        label = loc("Свойства файла", "File info"),
                                         fg = fg,
                                         cornerDp = chipCorner,
                                         onClick = {
@@ -1526,10 +1458,12 @@ internal fun ViewerFileMenuSheet(
                                             onShowFileInfo()
                                         }
                                     )
+                                    Spacer(Modifier.height(4.dp))
                                     ViewerMenuActionRow(
                                         icon = Icons.Rounded.DeleteOutline,
-                                        label = "Убрать из недавних",
+                                        label = loc("Убрать из недавних", "Remove from recents"),
                                         fg = MaterialTheme.colorScheme.error,
+                                        bg = MaterialTheme.colorScheme.error.copy(alpha = 0.10f),
                                         cornerDp = chipCorner,
                                         onClick = {
                                             onDismiss()
@@ -1583,8 +1517,8 @@ private fun ViewerMenuQuickTile(
             contentAlignment = Alignment.Center
         ) {
             if (busy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
+                AdaptiveLoadingIndicator(
+                    size = 20.dp,
                     strokeWidth = 2.dp,
                     color = iconTint
                 )
@@ -1615,22 +1549,24 @@ private fun ViewerMenuActionRow(
     label: String,
     fg: Color,
     cornerDp: androidx.compose.ui.unit.Dp,
+    bg: Color = Color.Transparent,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(cornerDp.coerceIn(8.dp, 16.dp)))
+            .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 12.dp),
+            .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = fg.copy(alpha = 0.88f),
-            modifier = Modifier.size(22.dp)
+            tint = fg.copy(alpha = 0.90f),
+            modifier = Modifier.size(21.dp)
         )
         Text(
             text = label,
@@ -1652,10 +1588,11 @@ internal fun ViewerFileInfoDialog(
     themeConfig: AppThemeConfig,
     onDismiss: () -> Unit
 ) {
-    val modifiedText = remember(document.lastModifiedMs) {
+    val isEn = LocalIsEnglish.current
+    val modifiedText = remember(document.lastModifiedMs, isEn) {
         if (document.lastModifiedMs > 0L) {
             SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(document.lastModifiedMs))
-        } else "Неизвестно"
+        } else loc(isEn, "Неизвестно", "Unknown")
     }
     val sizeBytes = workingFileSizeBytes.takeIf { it > 0L } ?: document.sizeBytes
     val sourceText = when (val src = document.source) {
@@ -1664,7 +1601,7 @@ internal fun ViewerFileInfoDialog(
     }
 
     AdaptiveDialog(
-        title = "Данные о файле",
+        title = loc("Свойства файла", "File info"),
         subtitle = document.displayName,
         icon = Icons.Rounded.Info,
         onDismissRequest = onDismiss,
@@ -1673,19 +1610,19 @@ internal fun ViewerFileInfoDialog(
                 shape = RoundedCornerShape(adaptiveChipCornerDp(themeConfig)),
                 onClick = onDismiss
             ) {
-                Text("Закрыть")
+                Text(loc("Закрыть", "Close"))
             }
         }
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            InfoRow("Формат", document.format.extension.uppercase().ifBlank { "Неизвестно" })
-            InfoRow("Размер", if (sizeBytes > 0L) formatSize(sizeBytes) else "Неизвестно")
+            InfoRow(loc("Формат", "Format"), document.badgeLabel())
+            InfoRow(loc("Размер", "Size"), if (sizeBytes > 0L) formatSize(sizeBytes, isEn) else loc("Неизвестно", "Unknown"))
             if (!pageSummary.isNullOrBlank()) {
-                InfoRow("Объём", pageSummary)
+                InfoRow(loc("Объём", "Length"), pageSummary)
             }
-            InfoRow("Изменён", modifiedText)
-            InfoRow("Защита паролем", if (isEncrypted) "Да" else "Нет")
-            InfoRow("Источник", sourceText)
+            InfoRow(loc("Изменён", "Modified"), modifiedText)
+            InfoRow(loc("Защита паролем", "Password protected"), if (isEncrypted) loc("Да", "Yes") else loc("Нет", "No"))
+            InfoRow(loc("Расположение", "Location"), sourceText)
         }
     }
 }

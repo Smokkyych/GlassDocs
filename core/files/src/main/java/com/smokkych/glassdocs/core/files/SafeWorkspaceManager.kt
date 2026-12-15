@@ -52,6 +52,7 @@ class SafeWorkspaceManager(
         withDocLock(docHash) {
             val ext = resolveWorkingExtension(item)
             val docDir = FileSafetyUtils.safeChildFile(workspaceRoot, docHash, "doc").apply { mkdirs() }
+            runCatching { docDir.setLastModified(System.currentTimeMillis()) }
             val workingFile = FileSafetyUtils.safeChildFile(docDir, "working.$ext", "working.bin")
 
             copySourceToFile(item.source, workingFile)
@@ -172,6 +173,9 @@ class SafeWorkspaceManager(
         withDocLock(safeHash) {
             runCatching { FileSafetyUtils.safeChildFile(workspaceRoot, safeHash, "doc").deleteRecursively() }
         }
+        if (safeHash.startsWith("tmp_")) {
+            workspaceLocks.remove(safeHash)
+        }
     }
 
     /**
@@ -194,8 +198,19 @@ class SafeWorkspaceManager(
             if (!dir.exists() || !dir.isDirectory) continue
             val children = dir.listFiles() ?: continue
             for (child in children) {
-                if (dir == workspaceRoot && activeDocHash != null && child.name == activeDocHash) continue
-                if (child.lastModified() < cutoff) {
+                if (dir == workspaceRoot) {
+                    if (activeDocHash != null && child.name == activeDocHash) continue
+                    val existingLock = workspaceLocks[child.name]
+                    if (existingLock != null && existingLock.isLocked) continue
+                    withDocLock(child.name) {
+                        if (child.exists() && child.lastModified() < cutoff) {
+                            runCatching { child.deleteRecursively() }
+                        }
+                    }
+                    if (!child.exists() && child.name.startsWith("tmp_")) {
+                        workspaceLocks.remove(child.name)
+                    }
+                } else if (child.lastModified() < cutoff) {
                     runCatching { child.deleteRecursively() }
                 }
             }

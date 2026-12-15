@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -39,6 +41,7 @@ class CustomFontManager(context: Context) {
     private val familyCache = ConcurrentHashMap<String, FontFamily>()
     private val pendingLoads = ConcurrentHashMap.newKeySet<String>()
     private val missingFiles = ConcurrentHashMap.newKeySet<String>()
+    private val fontOpMutex = Mutex()
 
     private val _fonts = MutableStateFlow<List<CustomFontEntry>>(emptyList())
     val fonts: StateFlow<List<CustomFontEntry>> = _fonts.asStateFlow()
@@ -124,7 +127,7 @@ class CustomFontManager(context: Context) {
             val tmpFile = File(fontsDir, ".import_tmp_${System.currentTimeMillis()}.$safeExt")
             try {
                 val input = appContext.contentResolver.openInputStream(uri)
-                    ?: error("Не удалось прочитать файл шрифта")
+                    ?: error(loc(AppLocaleState.isEnglish, "Не удалось прочитать файл шрифта", "Could not read font file"))
                 var totalBytes = 0L
                 input.use { inp ->
                     FileOutputStream(tmpFile).use { out ->
@@ -134,7 +137,7 @@ class CustomFontManager(context: Context) {
                             if (read < 0) break
                             totalBytes += read
                             require(totalBytes <= MAX_FONT_BYTES) {
-                                "Файл шрифта превышает максимальный размер 30 МБ"
+                                loc(AppLocaleState.isEnglish, "Файл шрифта превышает 30 МБ", "Font file exceeds 30 MB limit")
                             }
                             out.write(buf, 0, read)
                         }
@@ -142,32 +145,37 @@ class CustomFontManager(context: Context) {
                     }
                 }
                 require(totalBytes >= MIN_FONT_BYTES) {
-                    "Некорректный размер файла шрифта"
+                    loc(AppLocaleState.isEnglish, "Некорректный размер файла шрифта", "Invalid font file size")
                 }
                 require(hasValidFontSignature(tmpFile)) {
-                    "Файл не является шрифтом TTF или OTF"
+                    loc(AppLocaleState.isEnglish, "Файл не является шрифтом TTF или OTF", "File is not a valid TTF or OTF font")
                 }
                 // Verify Android can actually parse the typeface before keeping it
                 val parsedTypeface = Typeface.createFromFile(tmpFile)
+                require(parsedTypeface != null && parsedTypeface != Typeface.DEFAULT) {
+                    loc(AppLocaleState.isEnglish, "Не удалось прочитать файл шрифта", "Failed to parse font file")
+                }
 
-                var targetFileName = "$baseName.$safeExt"
-                var dest = File(fontsDir, targetFileName)
-                var counter = 2
-                while (dest.exists()) {
-                    targetFileName = "${baseName}_$counter.$safeExt"
-                    dest = File(fontsDir, targetFileName)
-                    counter++
+                fontOpMutex.withLock {
+                    var targetFileName = "$baseName.$safeExt"
+                    var dest = File(fontsDir, targetFileName)
+                    var counter = 2
+                    while (dest.exists()) {
+                        targetFileName = "${baseName}_$counter.$safeExt"
+                        dest = File(fontsDir, targetFileName)
+                        counter++
+                    }
+                    if (!tmpFile.renameTo(dest)) {
+                        tmpFile.copyTo(dest, overwrite = true)
+                        tmpFile.delete()
+                    }
+                    missingFiles.remove(targetFileName)
+                    familyCache[targetFileName] = FontFamily(parsedTypeface)
+                    _fontLoadVersion.update { it + 1 }
+                    val updated = scanFonts()
+                    _fonts.value = updated
+                    Result.success(updated.first { it.fileName == targetFileName })
                 }
-                if (!tmpFile.renameTo(dest)) {
-                    tmpFile.copyTo(dest, overwrite = true)
-                    tmpFile.delete()
-                }
-                missingFiles.remove(targetFileName)
-                familyCache[targetFileName] = FontFamily(parsedTypeface)
-                _fontLoadVersion.update { it + 1 }
-                val updated = scanFonts()
-                _fonts.value = updated
-                Result.success(updated.first { it.fileName == targetFileName })
             } finally {
                 if (tmpFile.exists()) tmpFile.delete()
             }
@@ -184,11 +192,13 @@ class CustomFontManager(context: Context) {
         _fonts.update { list -> list.filterNot { it.fileName == fileName } }
         _fontLoadVersion.update { it + 1 }
         ioScope.launch {
-            val safeLeaf = File(fileName).name
-            if (safeLeaf == fileName && !safeLeaf.startsWith(".")) {
-                runCatching { File(fontsDir, safeLeaf).delete() }
+            fontOpMutex.withLock {
+                val safeLeaf = File(fileName).name
+                if (safeLeaf == fileName && !safeLeaf.startsWith(".")) {
+                    runCatching { File(fontsDir, safeLeaf).delete() }
+                }
+                _fonts.value = scanFonts()
             }
-            _fonts.value = scanFonts()
         }
     }
 

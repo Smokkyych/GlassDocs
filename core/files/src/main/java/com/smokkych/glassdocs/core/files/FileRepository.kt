@@ -210,7 +210,7 @@ class FileRepository(private val context: Context) {
     suspend fun resolveDocumentFromUri(uri: Uri, persistPermission: Boolean = true): DocumentItem =
         withContext(Dispatchers.IO) {
             require(FileSafetyUtils.isSafeIncomingUri(context, uri)) {
-                "Заблокирован небезопасный URI документа"
+                CoreLocale.text("Заблокирован небезопасный URI документа", "Blocked unsafe document URI")
             }
             if (persistPermission && uri.scheme.equals("content", ignoreCase = true)) {
                 persistUriPermission(uri)
@@ -292,6 +292,10 @@ class FileRepository(private val context: Context) {
     }
 
     suspend fun toggleFavorite(item: DocumentItem) = withContext(Dispatchers.IO) {
+        val src = item.source
+        if (src is DocumentSource.LocalFile && isInsideCacheDir(src.asFile())) {
+            return@withContext
+        }
         val next = !item.isFavorite
         db.setFavorite(item, next)
         _recents.value = db.getRecents()
@@ -327,6 +331,10 @@ class FileRepository(private val context: Context) {
     }
 
     suspend fun moveFavoriteToFolder(item: DocumentItem, folderId: String?) = withContext(Dispatchers.IO) {
+        val src = item.source
+        if (src is DocumentSource.LocalFile && isInsideCacheDir(src.asFile())) {
+            return@withContext
+        }
         db.setFavoriteFolder(item, folderId)
         _recents.value = db.getRecents()
         _scannedFiles.value = _scannedFiles.value.map {
@@ -404,6 +412,7 @@ class FileRepository(private val context: Context) {
                     val source = DocumentSource.ContentUri(fileUri.toString())
                     val id = hashSource(source.rawId)
                     val savedMeta = recentsById[id]
+                    val folderDisplayName = docId.substringAfterLast(':').substringAfterLast('/').ifBlank { "" }
                     result.add(
                         DocumentItem(
                             id = id,
@@ -417,7 +426,7 @@ class FileRepository(private val context: Context) {
                             totalPages = savedMeta?.totalPages ?: 0,
                             isFavorite = savedMeta?.isFavorite == true,
                             favoriteFolderId = savedMeta?.favoriteFolderId,
-                            originLabel = "SAF"
+                            originLabel = folderDisplayName
                         )
                     )
                 }
@@ -438,7 +447,10 @@ class FileRepository(private val context: Context) {
                     null,
                     null
                 )?.use { c ->
-                    if (c.moveToFirst()) return FileSafetyUtils.sanitizeFileName(c.getString(0))
+                    if (c.moveToFirst()) {
+                        val raw = c.getString(0)
+                        if (!raw.isNullOrBlank()) return FileSafetyUtils.sanitizeFileName(raw)
+                    }
                 }
             }
             return uri.lastPathSegment?.substringAfterLast('/')?.let { FileSafetyUtils.sanitizeFileName(it) }

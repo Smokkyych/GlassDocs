@@ -5,8 +5,13 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -16,10 +21,14 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,8 +52,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -62,9 +73,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +89,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * Builds a ContentTransform for AnimatedContent honoring the user's NavTransitionStyle & animationSpeed.
@@ -538,10 +559,13 @@ fun AdaptiveSwitch(
                         Color.White.copy(alpha = if (checked) 0.42f else if (isDark) 0.22f else 0.35f),
                         CircleShape
                     )
-                    .clickable(
+                    .toggleable(
+                        value = checked,
                         interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { onCheckedChange(!checked) },
+                        indication = null,
+                        role = androidx.compose.ui.semantics.Role.Switch,
+                        onValueChange = onCheckedChange
+                    ),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Box(
@@ -575,10 +599,13 @@ fun AdaptiveSwitch(
                     .clip(CircleShape)
                     .background(trackColor)
                     .border(1.2.dp, borderColor, CircleShape)
-                    .clickable(
+                    .toggleable(
+                        value = checked,
                         interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { onCheckedChange(!checked) },
+                        indication = null,
+                        role = androidx.compose.ui.semantics.Role.Switch,
+                        onValueChange = onCheckedChange
+                    ),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Box(
@@ -750,6 +777,12 @@ class AdaptiveModalHostState {
         }
         stack.lastOrNull()?.let { lastRenderedContent = it.modalContent }
     }
+
+    internal fun clearLastRenderedIfIdle() {
+        if (stack.isEmpty()) {
+            lastRenderedContent = null
+        }
+    }
 }
 
 val LocalModalHost = compositionLocalOf<AdaptiveModalHostState?> { null }
@@ -821,6 +854,9 @@ fun AdaptiveModalOverlay(host: AdaptiveModalHostState) {
                 .padding(horizontal = 24.dp, vertical = 24.dp),
             contentAlignment = Alignment.Center
         ) {
+            DisposableEffect(host) {
+                onDispose { host.clearLastRenderedIfIdle() }
+            }
             Box(
                 modifier = Modifier
                     .widthIn(max = 380.dp)
@@ -923,7 +959,14 @@ private fun AdaptiveModalCard(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = content
+            )
 
             Row(
                 modifier = Modifier
@@ -932,6 +975,233 @@ private fun AdaptiveModalCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions
+            )
+        }
+    }
+}
+
+/**
+ * Material 3 Expressive spring shape-morphing corner radius for filter chips & segmented controls:
+ * pill when unselected -> tactile rounded-rect (10 dp) with spring bounce when selected.
+ * Other UI styles keep their standard chip corner radius with zero overhead.
+ */
+@Composable
+fun adaptiveMorphingChipCornerDp(
+    config: AppThemeConfig,
+    selected: Boolean
+): Dp {
+    if (config.style != UiStyle.MATERIAL_3_EXPRESSIVE) {
+        return adaptiveChipCornerDp(config)
+    }
+    val target = if (selected) 10.dp else 24.dp
+    if (!config.microAnimations || config.navTransitionStyle == NavTransitionStyle.NONE) {
+        return target
+    }
+    val speed = config.animationSpeed.coerceIn(0.5f, 2.0f)
+    val animated by animateDpAsState(
+        targetValue = target,
+        animationSpec = spring(
+            dampingRatio = 0.68f,
+            stiffness = 460f * speed
+        ),
+        label = "m3ChipMorphCorner"
+    )
+    return animated
+}
+
+/**
+ * Style-adaptive loading indicator:
+ * - MATERIAL_3_EXPRESSIVE: signature shape-morphing LoadingIndicator (Cookie8 -> Clover4 -> SoftBurst12 -> Arch3)
+ *   rendered on pure Compose Canvas with zero per-frame allocations and zero extra dependencies.
+ * - All other styles: clean CircularProgressIndicator.
+ */
+@Composable
+fun AdaptiveLoadingIndicator(
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+    color: Color = MaterialTheme.colorScheme.primary,
+    strokeWidth: Dp = 3.dp
+) {
+    val config = LocalThemeConfig.current
+    if (config.style != UiStyle.MATERIAL_3_EXPRESSIVE) {
+        CircularProgressIndicator(
+            modifier = modifier.size(size),
+            color = color,
+            strokeWidth = strokeWidth
+        )
+        return
+    }
+
+    val speed = config.animationSpeed.coerceIn(0.5f, 2.0f)
+    val cycleMs = (2400f / speed).toInt().coerceIn(900, 4800)
+
+    val transition = rememberInfiniteTransition(label = "m3MorphLoader")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 4f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = cycleMs, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "m3MorphPhase"
+    )
+
+    val containerBg = if (size >= 34.dp) {
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+    } else {
+        Color.Transparent
+    }
+    val path = remember { Path() }
+
+    Canvas(modifier = modifier.size(size)) {
+        val cx = this.size.width / 2f
+        val cy = this.size.height / 2f
+        val outerR = min(cx, cy)
+
+        if (containerBg.alpha > 0.01f) {
+            drawCircle(color = containerBg, radius = outerR, center = Offset(cx, cy))
+        }
+
+        val shapeScale = if (containerBg.alpha > 0.01f) 0.68f else 0.88f
+        val baseR = outerR * shapeScale
+        val seg = floor(phase).toInt() and 3
+        val nextSeg = (seg + 1) and 3
+        val frac = phase - floor(phase)
+        val smoothT = frac * frac * (3f - 2f * frac)
+        val rotRad = phase * (PI / 2.0)
+
+        fun polarFactor(shapeIdx: Int, theta: Double): Float = when (shapeIdx) {
+            0 -> 1f + 0.115f * cos(8.0 * theta).toFloat() // 8-lobe Cookie
+            1 -> 1f + 0.170f * cos(4.0 * theta + PI / 4.0).toFloat() // 4-leaf Clover
+            2 -> 1f + 0.070f * cos(12.0 * theta).toFloat() // 12-lobe SoftBurst
+            else -> 1f + 0.130f * cos(3.0 * theta).toFloat() // Expressive rounded tri-lobe
+        }
+
+        path.rewind()
+        val steps = 72
+        for (i in 0..steps) {
+            val theta = (2.0 * PI * i) / steps
+            val r0 = polarFactor(seg, theta)
+            val r1 = polarFactor(nextSeg, theta)
+            val r = baseR * (r0 + (r1 - r0) * smoothT)
+            val a = theta + rotRad
+            val x = cx + r * cos(a).toFloat()
+            val y = cy + r * sin(a).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        drawPath(path = path, color = color)
+    }
+}
+
+/**
+ * Style-adaptive indeterminate linear progress indicator:
+ * - MATERIAL_3_EXPRESSIVE: authentic moving Wavy Progress Indicator (sinusoidal active wave
+ *   over a straight muted track, rendered on pure Compose Canvas).
+ * - All other styles: clean LinearProgressIndicator.
+ */
+@Composable
+fun AdaptiveLinearProgressIndicator(
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest
+) {
+    val config = LocalThemeConfig.current
+    if (config.style != UiStyle.MATERIAL_3_EXPRESSIVE) {
+        LinearProgressIndicator(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape),
+            color = color,
+            trackColor = trackColor
+        )
+        return
+    }
+
+    val speed = config.animationSpeed.coerceIn(0.5f, 2.0f)
+    val slideMs = (1450f / speed).toInt().coerceIn(600, 2800)
+    val waveMs = (750f / speed).toInt().coerceIn(320, 1500)
+
+    val transition = rememberInfiniteTransition(label = "m3WavyLinear")
+    val slideProgress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = slideMs, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "m3WavySlide"
+    )
+    val wavePhase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = waveMs, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "m3WavyPhase"
+    )
+
+    val wavePath = remember { Path() }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(12.dp)
+    ) {
+        val w = size.width
+        val midY = size.height / 2f
+        val strokePx = 3.2.dp.toPx()
+        val ampPx = 2.8.dp.toPx()
+        val wavelengthPx = 26.dp.toPx().coerceAtLeast(8f)
+        val padX = strokePx
+        val maxEnd = w - padX
+        if (maxEnd <= padX) return@Canvas
+
+        // Straight inactive track
+        drawLine(
+            color = trackColor,
+            start = Offset(padX, midY),
+            end = Offset(maxEnd, midY),
+            strokeWidth = strokePx * 0.85f,
+            cap = StrokeCap.Round
+        )
+
+        // Sliding expressive active segment bounds
+        val travelSpan = (maxEnd - padX).coerceAtLeast(1f)
+        val segFraction = 0.28f + 0.16f * sin(slideProgress * PI).toFloat()
+        val segWidth = travelSpan * segFraction
+        val headX = padX + slideProgress * (travelSpan + segWidth)
+        val startX = (headX - segWidth).coerceIn(padX, maxEnd)
+        val endX = headX.coerceIn(padX, maxEnd)
+
+        if (endX - startX > 2f) {
+            wavePath.rewind()
+            val stepPx = 2.dp.toPx().coerceAtLeast(2f)
+            var x = startX
+            var first = true
+            while (x <= endX) {
+                val y = midY + ampPx * sin((x / wavelengthPx) * (2.0 * PI) - wavePhase).toFloat()
+                if (first) {
+                    wavePath.moveTo(x, y)
+                    first = false
+                } else {
+                    wavePath.lineTo(x, y)
+                }
+                x += stepPx
+            }
+            val endY = midY + ampPx * sin((endX / wavelengthPx) * (2.0 * PI) - wavePhase).toFloat()
+            wavePath.lineTo(endX, endY)
+
+            drawPath(
+                path = wavePath,
+                color = color,
+                style = Stroke(
+                    width = strokePx,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
             )
         }
     }

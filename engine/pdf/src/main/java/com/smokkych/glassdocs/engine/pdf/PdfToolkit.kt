@@ -8,7 +8,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
-import android.media.ExifInterface
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -22,6 +21,7 @@ import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
+import com.smokkych.glassdocs.core.files.CoreLocale
 import com.smokkych.glassdocs.core.files.FileSafetyUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -111,17 +111,27 @@ object PdfToolkit {
      * Converts one or more gallery/SAF images into a single offline PDF document.
      * Automatically handles EXIF rotation and downscales huge camera photos to prevent OOM.
      */
+    private fun commitTempFile(tmp: File, outputFile: File) {
+        if (!tmp.renameTo(outputFile)) {
+            tmp.copyTo(outputFile, overwrite = true)
+            tmp.delete()
+        }
+    }
+
     suspend fun imagesToPdf(
         context: Context,
         imageUris: List<Uri>,
         outputFile: File,
         fitToA4: Boolean = false
     ): Int = withContext(Dispatchers.IO) {
-        require(imageUris.isNotEmpty()) { "Выберите хотя бы одно изображение" }
+        require(imageUris.isNotEmpty()) {
+            CoreLocale.text("Выберите хотя бы одно изображение", "Select at least one image")
+        }
         ensurePdfBox(context)
         outputFile.parentFile?.mkdirs()
 
         val doc = PDDocument()
+        val tmpFile = File(outputFile.parentFile, ".${outputFile.name}.${System.nanoTime()}.tmp")
         try {
             var pagesAdded = 0
             for (uri in imageUris) {
@@ -185,11 +195,15 @@ object PdfToolkit {
                     bmp.recycle()
                 }
             }
-            require(pagesAdded > 0) { "Не удалось прочитать выбранные изображения" }
-            doc.save(outputFile)
+            require(pagesAdded > 0) {
+                CoreLocale.text("Не удалось прочитать выбранные изображения", "Failed to read selected images")
+            }
+            doc.save(tmpFile)
+            commitTempFile(tmpFile, outputFile)
             pagesAdded
         } finally {
             runCatching { doc.close() }
+            if (tmpFile.exists()) runCatching { tmpFile.delete() }
         }
     }
 
@@ -211,18 +225,25 @@ object PdfToolkit {
         val opened = PdfDocumentSession.open(context, pdfFile, password)
         val session = when (opened) {
             is PdfOpenResult.Success -> opened.session
-            is PdfOpenResult.PasswordRequired -> throw SecurityException("PDF защищён паролем")
+            is PdfOpenResult.PasswordRequired -> throw SecurityException(
+                CoreLocale.text("PDF защищён паролем", "PDF is password-protected")
+            )
         }
 
         val savedFiles = mutableListOf<File>()
         try {
-            require(session.pageCount > 0) { "PDF не содержит страниц" }
+            require(session.pageCount > 0) {
+                CoreLocale.text("PDF не содержит страниц", "PDF has no pages")
+            }
             val indices = if (pageIndicesZeroBased == null) {
                 (0 until session.pageCount).toList()
             } else {
                 pageIndicesZeroBased.filter { it in 0 until session.pageCount }.also { valid ->
                     require(valid.isNotEmpty()) {
-                        "Укажите корректные страницы в диапазоне 1–${session.pageCount}"
+                        CoreLocale.text(
+                            "Укажите корректные страницы в диапазоне 1–${session.pageCount}",
+                            "Specify valid pages in range 1–${session.pageCount}"
+                        )
                     }
                 }
             }
@@ -303,16 +324,23 @@ object PdfToolkit {
         inputFiles: List<File>,
         outputFile: File
     ): Int = withContext(Dispatchers.IO) {
-        require(inputFiles.size >= 2) { "Выберите минимум 2 PDF-файла для склейки" }
+        require(inputFiles.size >= 2) {
+            CoreLocale.text("Выберите минимум 2 PDF-файла для склейки", "Select at least 2 PDF files to merge")
+        }
         ensurePdfBox(context)
         outputFile.parentFile?.mkdirs()
-        if (outputFile.exists()) outputFile.delete()
+        val tmpFile = File(outputFile.parentFile, ".${outputFile.name}.${System.nanoTime()}.tmp")
 
-        val merger = PDFMergerUtility().apply {
-            destinationFileName = outputFile.absolutePath
-            inputFiles.forEach { addSource(it) }
+        try {
+            val merger = PDFMergerUtility().apply {
+                destinationFileName = tmpFile.absolutePath
+                inputFiles.forEach { addSource(it) }
+            }
+            merger.mergeDocuments(MemoryUsageSetting.setupTempFileOnly())
+            commitTempFile(tmpFile, outputFile)
+        } finally {
+            if (tmpFile.exists()) runCatching { tmpFile.delete() }
         }
-        merger.mergeDocuments(MemoryUsageSetting.setupTempFileOnly())
         val opened = PdfDocumentSession.open(context, outputFile, null)
         when (opened) {
             is PdfOpenResult.Success -> opened.session.use { it.pageCount }
@@ -330,26 +358,38 @@ object PdfToolkit {
         pageIndicesZeroBased: List<Int>,
         password: String? = null
     ): Int = withContext(Dispatchers.IO) {
-        require(pageIndicesZeroBased.isNotEmpty()) { "Укажите хотя бы одну страницу" }
+        require(pageIndicesZeroBased.isNotEmpty()) {
+            CoreLocale.text("Укажите хотя бы одну страницу", "Specify at least one page")
+        }
         ensurePdfBox(context)
         outputFile.parentFile?.mkdirs()
-        if (outputFile.exists()) outputFile.delete()
 
         val source = if (password.isNullOrEmpty()) {
             PDDocument.load(inputFile, MemoryUsageSetting.setupTempFileOnly())
         } else {
             PDDocument.load(inputFile, password, MemoryUsageSetting.setupTempFileOnly())
         }
-        source.use { src ->
-            val valid = pageIndicesZeroBased.filter { it in 0 until src.numberOfPages }
-            require(valid.isNotEmpty()) { "Указанные страницы выходят за пределы документа (1–${src.numberOfPages})" }
-            PDDocument().use { out ->
-                for (idx in valid) {
-                    out.importPage(src.getPage(idx))
+        val tmpFile = File(outputFile.parentFile, ".${outputFile.name}.${System.nanoTime()}.tmp")
+        try {
+            source.use { src ->
+                val valid = pageIndicesZeroBased.filter { it in 0 until src.numberOfPages }
+                require(valid.isNotEmpty()) {
+                    CoreLocale.text(
+                        "Указанные страницы выходят за пределы документа (1–${src.numberOfPages})",
+                        "Specified pages are out of range (1–${src.numberOfPages})"
+                    )
                 }
-                out.save(outputFile)
-                valid.size
+                PDDocument().use { out ->
+                    for (idx in valid) {
+                        out.importPage(src.getPage(idx))
+                    }
+                    out.save(tmpFile)
+                    commitTempFile(tmpFile, outputFile)
+                    valid.size
+                }
             }
+        } finally {
+            if (tmpFile.exists()) runCatching { tmpFile.delete() }
         }
     }
 
@@ -374,7 +414,9 @@ object PdfToolkit {
         val safeBase = FileSafetyUtils.sanitizeBaseName(baseName, "doc")
         val result = mutableListOf<File>()
         source.use { src ->
-            require(src.numberOfPages > 0) { "PDF не содержит страниц" }
+            require(src.numberOfPages > 0) {
+                CoreLocale.text("PDF не содержит страниц", "PDF has no pages")
+            }
             for (idx in 0 until src.numberOfPages) {
                 val partFile = FileSafetyUtils.safeChildFile(
                     runDir,
@@ -405,14 +447,23 @@ object PdfToolkit {
         val opened = PdfDocumentSession.open(context, pdfFile, password)
         val session = when (opened) {
             is PdfOpenResult.Success -> opened.session
-            is PdfOpenResult.PasswordRequired -> throw SecurityException("PDF защищён паролем")
+            is PdfOpenResult.PasswordRequired -> throw SecurityException(
+                CoreLocale.text("PDF защищён паролем", "PDF is password-protected")
+            )
         }
         val pagesText = session.use { s ->
-            require(s.pageCount > 0) { "PDF не содержит страниц" }
+            require(s.pageCount > 0) {
+                CoreLocale.text("PDF не содержит страниц", "PDF has no pages")
+            }
             (0 until s.pageCount).map { idx -> s.extractPageText(idx) }
         }
         if (pagesText.all { it.isBlank() }) {
-            throw IllegalStateException("PDF не содержит текстового слоя (похоже на скан — используйте «PDF в изображения»)")
+            throw IllegalStateException(
+                CoreLocale.text(
+                    "PDF не содержит текстового слоя (похоже на скан — используйте «PDF в изображения»)",
+                    "PDF has no text layer (looks like a scan — use \"PDF to Images\")"
+                )
+            )
         }
         writePlainPagesToDocx(pagesText, outputFile)
         pagesText.size
@@ -420,7 +471,6 @@ object PdfToolkit {
 
     internal fun writePlainPagesToDocx(pagesText: List<String>, outputFile: File) {
         outputFile.parentFile?.mkdirs()
-        if (outputFile.exists()) outputFile.delete()
 
         val bodyXml = buildString {
             pagesText.forEachIndexed { pageIdx, rawPage ->
@@ -460,20 +510,28 @@ object PdfToolkit {
   <w:body>$bodyXml</w:body>
 </w:document>"""
 
-        ZipOutputStream(FileOutputStream(outputFile)).use { zos ->
-            fun addEntry(name: String, content: String) {
-                zos.putNextEntry(ZipEntry(name))
-                zos.write(content.toByteArray(Charsets.UTF_8))
-                zos.closeEntry()
+        val tmpFile = File(outputFile.parentFile, ".${outputFile.name}.${System.nanoTime()}.tmp")
+        try {
+            ZipOutputStream(FileOutputStream(tmpFile)).use { zos ->
+                fun addEntry(name: String, content: String) {
+                    zos.putNextEntry(ZipEntry(name))
+                    zos.write(content.toByteArray(Charsets.UTF_8))
+                    zos.closeEntry()
+                }
+                addEntry("[Content_Types].xml", contentTypesXml)
+                addEntry("_rels/.rels", relsXml)
+                addEntry("word/document.xml", documentXml)
             }
-            addEntry("[Content_Types].xml", contentTypesXml)
-            addEntry("_rels/.rels", relsXml)
-            addEntry("word/document.xml", documentXml)
+            commitTempFile(tmpFile, outputFile)
+        } finally {
+            if (tmpFile.exists()) runCatching { tmpFile.delete() }
         }
     }
 
     internal fun escapeXml(text: String): String = buildString(text.length) {
-        for (ch in text) {
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
             when (ch) {
                 '&' -> append("&amp;")
                 '<' -> append("&lt;")
@@ -482,11 +540,22 @@ object PdfToolkit {
                 '\'' -> append("&apos;")
                 else -> {
                     val code = ch.code
-                    if (code == 0x09 || code == 0x0A || code == 0x0D || code >= 0x20) {
-                        append(ch)
+                    when {
+                        ch.isHighSurrogate() -> {
+                            // Keep only valid UTF-16 surrogate pairs (e.g. emoji); drop lone surrogates illegal in XML 1.0
+                            if (i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+                                append(ch)
+                                append(text[i + 1])
+                                i++
+                            }
+                        }
+                        ch.isLowSurrogate() -> Unit
+                        code == 0x09 || code == 0x0A || code == 0x0D ||
+                            (code in 0x20..0xD7FF) || (code in 0xE000..0xFFFD) -> append(ch)
                     }
                 }
             }
+            i++
         }
     }
 
@@ -522,25 +591,25 @@ object PdfToolkit {
 
         val orientation = runCatching {
             resolver.openInputStream(uri)?.use { stream ->
-                ExifInterface(stream).getAttributeInt(
-                    ExifInterface.TAG_ORIENTATION,
-                    ExifInterface.ORIENTATION_NORMAL
+                android.media.ExifInterface(stream).getAttributeInt(
+                    android.media.ExifInterface.TAG_ORIENTATION,
+                    android.media.ExifInterface.ORIENTATION_NORMAL
                 )
             }
-        }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
+        }.getOrNull() ?: android.media.ExifInterface.ORIENTATION_NORMAL
 
         val matrix = Matrix()
         when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-            ExifInterface.ORIENTATION_TRANSPOSE -> {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            android.media.ExifInterface.ORIENTATION_TRANSPOSE -> {
                 matrix.postRotate(90f)
                 matrix.postScale(-1f, 1f)
             }
-            ExifInterface.ORIENTATION_TRANSVERSE -> {
+            android.media.ExifInterface.ORIENTATION_TRANSVERSE -> {
                 matrix.postRotate(270f)
                 matrix.postScale(-1f, 1f)
             }

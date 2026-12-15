@@ -92,20 +92,24 @@ data class PdfInkStroke(
     val strokeWidthNorm: Float = 0.0055f
 )
 
-enum class PdfAnnotationTool(val labelRu: String) {
-    NONE("Просмотр"),
-    SELECT_TEXT("Текст"),
-    HIGHLIGHT("Маркер"),
-    INK("Ручка"),
-    NOTE("Заметка")
+enum class PdfAnnotationTool(val labelRu: String, val labelEn: String) {
+    NONE("Просмотр", "View"),
+    SELECT_TEXT("Текст", "Text"),
+    HIGHLIGHT("Маркер", "Highlight"),
+    INK("Ручка", "Pen"),
+    NOTE("Заметка", "Note");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class PdfAnnotationColor(val labelRu: String, val argb: Int) {
-    YELLOW("Жёлтый", 0xFFFFE066.toInt()),
-    GREEN("Зелёный", 0xFF69DB7C.toInt()),
-    BLUE("Голубой", 0xFF74C0FC.toInt()),
-    PINK("Розовый", 0xFFFFA8A8.toInt()),
-    RED("Красный", 0xFFFF595E.toInt())
+enum class PdfAnnotationColor(val labelRu: String, val labelEn: String, val argb: Int) {
+    YELLOW("Жёлтый", "Yellow", 0xFFFFE066.toInt()),
+    GREEN("Зелёный", "Green", 0xFF69DB7C.toInt()),
+    BLUE("Голубой", "Blue", 0xFF74C0FC.toInt()),
+    PINK("Розовый", "Pink", 0xFFFFA8A8.toInt()),
+    RED("Красный", "Red", 0xFFFF595E.toInt());
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
 sealed interface PdfOpenResult {

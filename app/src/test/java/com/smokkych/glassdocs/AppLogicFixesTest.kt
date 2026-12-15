@@ -1,5 +1,7 @@
 package com.smokkych.glassdocs
 
+import com.smokkych.glassdocs.ui.findTextLineMatches
+import com.smokkych.glassdocs.ui.findTextMatches
 import com.smokkych.glassdocs.ui.readUtf8Chunk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -100,5 +102,29 @@ class AppLogicFixesTest {
         assertFalse(UpdateChecker.isNewerVersion("v0.1.0-alpha", "0.1.0"))
         assertFalse(UpdateChecker.isNewerVersion("0.1.0", "0.2.0"))
         assertFalse(UpdateChecker.isNewerVersion("not-a-version", "0.1.0"))
+    }
+
+    @Test
+    fun findTextMatches_andLineMatches_areCaseInsensitiveAndNonOverlapping() {
+        val sample = "{\"dim_on\": true, \"DIM_level\": 5, \"dim\": \"ПриВет привет\"}"
+        val dimHits = findTextMatches(sample, "dim")
+        assertEquals(3, dimHits.size)
+        assertEquals("dim", sample.substring(dimHits[0]).lowercase())
+        assertEquals("dim", sample.substring(dimHits[1]).lowercase())
+        assertEquals("dim", sample.substring(dimHits[2]).lowercase())
+
+        val ruHits = findTextMatches(sample, "привет")
+        assertEquals(2, ruHits.size)
+
+        // Non-overlapping: "aaaa" with query "aa" -> 2 hits (0..1, 2..3)
+        assertEquals(listOf(0..1, 2..3), findTextMatches("aaaa", "aa"))
+        assertTrue(findTextMatches(sample, "").isEmpty())
+
+        val lines = listOf("INFO boot started", "WARN dim_on=true; dim=1", "ERROR failed")
+        val lineHits = findTextLineMatches(lines, "DIM")
+        assertEquals(2, lineHits.size)
+        assertEquals(1, lineHits[0].first)
+        assertEquals(1, lineHits[1].first)
+        assertTrue(lineHits[0].second.last < lineHits[1].second.first)
     }
 }

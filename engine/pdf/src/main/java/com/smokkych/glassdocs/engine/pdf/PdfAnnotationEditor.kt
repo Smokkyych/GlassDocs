@@ -15,6 +15,7 @@ import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationMarkup
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationText
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationTextMarkup
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDBorderStyleDictionary
+import com.smokkych.glassdocs.core.files.CoreLocale
 import com.smokkych.glassdocs.core.files.suspendRunCatching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -319,7 +320,12 @@ object PdfAnnotationEditor {
             if (doc.isEncrypted) {
                 val perm = doc.currentAccessPermission
                 if (perm != null && !perm.canModifyAnnotations()) {
-                    throw IllegalStateException("Документ защищён от добавления аннотаций")
+                    throw IllegalStateException(
+                        CoreLocale.text(
+                            "Документ защищён от добавления аннотаций",
+                            "Document is protected against annotations"
+                        )
+                    )
                 }
                 if (!password.isNullOrEmpty()) {
                     val enc = doc.encryption
@@ -341,7 +347,12 @@ object PdfAnnotationEditor {
                     doc.isAllSecurityToBeRemoved = true
                 } else {
                     // Owner-only encrypted PDF opened with empty user password: do not silently strip encryption
-                    throw IllegalStateException("Защищённый PDF нельзя перезаписать без пароля владельца")
+                    throw IllegalStateException(
+                        CoreLocale.text(
+                            "Защищённый PDF нельзя перезаписать без пароля владельца",
+                            "Protected PDF cannot be overwritten without owner password"
+                        )
+                    )
                 }
             }
             block(doc)

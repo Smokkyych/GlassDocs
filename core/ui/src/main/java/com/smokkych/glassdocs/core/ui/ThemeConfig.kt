@@ -3,6 +3,8 @@ package com.smokkych.glassdocs.core.ui
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Typeface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -15,23 +17,54 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Locale
 
-enum class UiStyle(val labelRu: String) {
-    LIQUID_GLASS("Liquid Glass"),
-    MATERIAL_3_EXPRESSIVE("Material 3"),
-    FLUENT_2("Fluent 2"),
-    AMOLED_MINIMAL("AMOLED"),
-    CLASSIC_LITE("Базовый");
+enum class AppLanguage(val labelRu: String, val labelEn: String) {
+    SYSTEM("Авто", "System"),
+    RU("Русский", "Русский"),
+    EN("English", "English");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
+
+    fun isEnglish(): Boolean = when (this) {
+        EN -> true
+        RU -> false
+        SYSTEM -> !Locale.getDefault().language.equals("ru", ignoreCase = true)
+    }
+}
+
+object AppLocaleState {
+    @Volatile
+    var isEnglish: Boolean = !Locale.getDefault().language.equals("ru", ignoreCase = true)
+}
+
+val LocalIsEnglish = compositionLocalOf { false }
+
+@Composable
+fun loc(ru: String, en: String): String = if (LocalIsEnglish.current) en else ru
+
+fun loc(en: Boolean, ru: String, enStr: String): String = if (en) enStr else ru
+
+enum class UiStyle(val labelRu: String, val labelEn: String = labelRu) {
+    LIQUID_GLASS("Liquid Glass", "Liquid Glass"),
+    MATERIAL_3_EXPRESSIVE("Material 3", "Material 3"),
+    FLUENT_2("Fluent 2", "Fluent 2"),
+    AMOLED_MINIMAL("AMOLED", "AMOLED"),
+    CLASSIC_LITE("Базовый", "Classic");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 
     /** Only Liquid Glass and Fluent 2 need live LayerBackdrop GPU capture. */
     val usesLiveBackdrop: Boolean
         get() = this == LIQUID_GLASS || this == FLUENT_2
 }
 
-enum class ThemeMode(val labelRu: String) {
-    SYSTEM("Авто"),
-    LIGHT("Светлая"),
-    DARK("Тёмная")
+enum class ThemeMode(val labelRu: String, val labelEn: String) {
+    SYSTEM("Авто", "Auto"),
+    LIGHT("Светлая", "Light"),
+    DARK("Тёмная", "Dark");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
 enum class BlurQuality(val radiusScale: Float) {
@@ -40,51 +73,65 @@ enum class BlurQuality(val radiusScale: Float) {
     ECO(0.65f)
 }
 
-enum class GlassBackgroundStyle(val labelRu: String) {
-    CLEAN("Чистый"),
-    GRAPHITE("Графит"),
-    SUBTLE_ACCENT("Акцент")
+enum class GlassBackgroundStyle(val labelRu: String, val labelEn: String) {
+    CLEAN("Чистый", "Clean"),
+    GRAPHITE("Графит", "Graphite"),
+    SUBTLE_ACCENT("Акцент", "Accent");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class LensStyle(val labelRu: String) {
-    CRYSTAL("Хрустальная"),
-    OUTLINE("Контурная"),
-    TINTED("Тонированная")
+enum class LensStyle(val labelRu: String, val labelEn: String) {
+    CRYSTAL("Хрустальная", "Crystal"),
+    OUTLINE("Контурная", "Outline"),
+    TINTED("Тонированная", "Tinted");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class LensSpring(val labelRu: String, val damping: Float, val stiffness: Float) {
-    SOFT("Мягкая", 0.78f, 300f),
-    BALANCED("Стандарт", 0.68f, 430f),
-    BOUNCY("Упругая", 0.54f, 520f)
+enum class LensSpring(val labelRu: String, val labelEn: String, val damping: Float, val stiffness: Float) {
+    SOFT("Мягкая", "Soft", 0.78f, 300f),
+    BALANCED("Стандарт", "Balanced", 0.68f, 430f),
+    BOUNCY("Упругая", "Bouncy", 0.54f, 520f);
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class M3ExpressiveShape(val labelRu: String) {
-    COOKIE("Куки"),
-    CLOVER("Клевер"),
-    SQUIRCLE("Сквиркл"),
-    SOFT_BURST("Звезда"),
-    ARCH("Арка"),
-    PILL("Капсула")
+enum class M3ExpressiveShape(val labelRu: String, val labelEn: String) {
+    COOKIE("Куки", "Cookie"),
+    CLOVER("Клевер", "Clover"),
+    SQUIRCLE("Сквиркл", "Squircle"),
+    SOFT_BURST("Звезда", "Star"),
+    ARCH("Арка", "Arch"),
+    PILL("Капсула", "Pill");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class FluentMaterial(val labelRu: String) {
-    MICA("Mica"),
-    ACRYLIC("Acrylic")
+enum class FluentMaterial(val labelRu: String, val labelEn: String = labelRu) {
+    MICA("Mica", "Mica"),
+    ACRYLIC("Acrylic", "Acrylic");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class PageReadingMode(val labelRu: String) {
-    ORIGINAL("Оригинал"),
-    SMART_DARK("Smart Dark"),
-    SEPIA("Сепия")
+enum class PageReadingMode(val labelRu: String, val labelEn: String) {
+    ORIGINAL("Светлая", "Light"),
+    SMART_DARK("Тёмная", "Dark"),
+    SEPIA("Сепия", "Sepia");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class DocumentFont(val labelRu: String) {
-    SYSTEM("Системный"),
-    SERIF("Книжный (Serif)"),
-    SANS_CONDENSED("Компактный"),
-    SANS_LIGHT("Тонкий"),
-    MONOSPACE("Моноширинный"),
-    CASUAL("Мягкий");
+enum class DocumentFont(val labelRu: String, val labelEn: String) {
+    SYSTEM("Системный", "System"),
+    SERIF("Книжный", "Serif"),
+    SANS_CONDENSED("Компактный", "Condensed"),
+    SANS_LIGHT("Тонкий", "Light"),
+    MONOSPACE("Моноширинный", "Monospace"),
+    CASUAL("Мягкий", "Casual");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 
     private val cachedFamily: FontFamily by lazy(LazyThreadSafetyMode.PUBLICATION) {
         when (this) {
@@ -100,68 +147,83 @@ enum class DocumentFont(val labelRu: String) {
     fun toFontFamily(): FontFamily = cachedFamily
 }
 
-enum class HeaderBoldness(val labelRu: String, val weight: FontWeight) {
-    MEDIUM("Обычный", FontWeight.SemiBold),
-    BOLD("Жирный", FontWeight.Bold),
-    EXTRA_BOLD("Мощный", FontWeight.ExtraBold)
+enum class HeaderBoldness(val labelRu: String, val labelEn: String, val weight: FontWeight) {
+    MEDIUM("Обычный", "Regular", FontWeight.SemiBold),
+    BOLD("Жирный", "Bold", FontWeight.Bold),
+    EXTRA_BOLD("Крупный", "Heavy", FontWeight.ExtraBold);
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class NavTransitionStyle(val labelRu: String) {
-    FADE_SCALE("Плавный"),
-    SLIDE("Сдвиг"),
-    SPRING("Пружина"),
-    NONE("Без анимаций")
+enum class NavTransitionStyle(val labelRu: String, val labelEn: String) {
+    FADE_SCALE("Плавный", "Smooth"),
+    SLIDE("Сдвиг", "Slide"),
+    SPRING("Пружина", "Spring"),
+    NONE("Выкл", "Off");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class UiDensity(val labelRu: String, val rowVerticalDp: Int, val listSpacingDp: Int) {
-    COMPACT("Компактно", 8, 8),
-    STANDARD("Стандарт", 12, 12),
-    COMFORTABLE("Просторно", 16, 16)
+enum class UiDensity(val labelRu: String, val labelEn: String, val rowVerticalDp: Int, val listSpacingDp: Int) {
+    COMPACT("Компактно", "Compact", 8, 8),
+    STANDARD("Стандарт", "Standard", 12, 12),
+    COMFORTABLE("Просторно", "Spacious", 16, 16);
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class FileBadgeShape(val labelRu: String) {
-    AUTO("По стилю"),
-    CIRCLE("Круглые"),
-    ROUNDED("Скруглённые"),
-    SQUARE("Квадратные"),
-    SQUIRCLE("Сквиркл")
+enum class FileBadgeShape(val labelRu: String, val labelEn: String) {
+    AUTO("По стилю", "Auto"),
+    CIRCLE("Круглые", "Circle"),
+    ROUNDED("Скруглённые", "Rounded"),
+    SQUARE("Квадратные", "Square"),
+    SQUIRCLE("Сквиркл", "Squircle");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class NavBarPosition(val labelRu: String) {
-    BOTTOM_FLOATING("Снизу плавающая"),
-    BOTTOM_DOCKED("Снизу полная"),
-    TOP("Сверху")
+enum class NavBarPosition(val labelRu: String, val labelEn: String) {
+    BOTTOM_FLOATING("Снизу плавающая", "Floating bottom"),
+    BOTTOM_DOCKED("Снизу полная", "Docked bottom"),
+    TOP("Сверху", "Top");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class FabPosition(val labelRu: String) {
-    RIGHT_INLINE("Справа"),
-    LEFT_INLINE("Слева"),
-    ABOVE_RIGHT("Над панелью"),
-    IN_HEADER("В шапке")
+enum class FabPosition(val labelRu: String, val labelEn: String) {
+    RIGHT_INLINE("Справа", "Right"),
+    LEFT_INLINE("Слева", "Left"),
+    ABOVE_RIGHT("Над панелью", "Above bar"),
+    IN_HEADER("В шапке", "In header");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class NavLabelMode(val labelRu: String) {
-    ALWAYS("Всегда"),
-    SELECTED_ONLY("Активная"),
-    ICONS_ONLY("Иконки")
+enum class NavLabelMode(val labelRu: String, val labelEn: String) {
+    ALWAYS("Всегда", "Always"),
+    SELECTED_ONLY("Активная", "Active"),
+    ICONS_ONLY("Иконки", "Icons");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
-enum class AccentPreset(val colorHex: Long, val labelRu: String) {
-    DYNAMIC(0xFF3B82F6, "Из обоев"),
-    CUSTOM(0xFF3B82F6, "Свой цвет"),
-    OCEAN_BLUE(0xFF3B82F6, "Океан"),
-    SKY(0xFF0EA5E9, "Небо"),
-    TEAL(0xFF14B8A6, "Бирюза"),
-    EMERALD(0xFF10B981, "Изумруд"),
-    LIME(0xFF84CC16, "Лайм"),
-    AMBER(0xFFF59E0B, "Янтарь"),
-    TANGERINE(0xFFF97316, "Мандарин"),
-    ROSE(0xFFF43F5E, "Коралл"),
-    CRIMSON(0xFFEF4444, "Рубин"),
-    INDIGO(0xFF6366F1, "Индиго"),
-    NEON_VIOLET(0xFF8B5CF6, "Лаванда"),
-    SLATE(0xFF64748B, "Графит");
+enum class AccentPreset(val colorHex: Long, val labelRu: String, val labelEn: String) {
+    DYNAMIC(0xFF3B82F6, "Из обоев", "Wallpaper"),
+    CUSTOM(0xFF3B82F6, "Свой цвет", "Custom"),
+    OCEAN_BLUE(0xFF3B82F6, "Океан", "Ocean"),
+    SKY(0xFF0EA5E9, "Небо", "Sky"),
+    TEAL(0xFF14B8A6, "Бирюза", "Teal"),
+    EMERALD(0xFF10B981, "Изумруд", "Emerald"),
+    LIME(0xFF84CC16, "Лайм", "Lime"),
+    AMBER(0xFFF59E0B, "Янтарь", "Amber"),
+    TANGERINE(0xFFF97316, "Мандарин", "Tangerine"),
+    ROSE(0xFFF43F5E, "Коралл", "Rose"),
+    CRIMSON(0xFFEF4444, "Рубин", "Crimson"),
+    INDIGO(0xFF6366F1, "Индиго", "Indigo"),
+    NEON_VIOLET(0xFF8B5CF6, "Лаванда", "Violet"),
+    SLATE(0xFF64748B, "Графит", "Slate");
 
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
     fun toColor(): Color = Color(colorHex)
 
     companion object {
@@ -171,20 +233,26 @@ enum class AccentPreset(val colorHex: Long, val labelRu: String) {
 
 enum class AppStylePreset(
     val titleRu: String,
+    val titleEn: String,
     val subtitleRu: String,
+    val subtitleEn: String,
     val previewBg: Long,
     val previewAccent: Long
 ) {
-    APPLE_GLASS("Apple Glass", "Чистое стекло + хрустальная линза", 0xFF12151B, 0xFF3B82F6),
-    FROSTED_ICE("Frosted Ice", "Плотный лёд + контурная линза", 0xFF1C2330, 0xFF38BDF8),
-    PIXEL_EXPRESSIVE("Pixel M3", "Куки-фигуры + сегменты Android 16", 0xFF1A1C22, 0xFF8AB4F8),
-    WINDOWS_FLUENT("Windows 11", "Acrylic + микрошум + углы 8 dp", 0xFF202020, 0xFF0078D4),
-    PURE_AMOLED("Pure AMOLED", "Абсолютный чёрный минимум", 0xFF000000, 0xFFE5E7EB),
-    WARM_PAPER("Тёплая бумага", "Светлый M3 + Сепия + Serif", 0xFFF4EFE6, 0xFFD97706),
-    CLASSIC_LITE("Базовый / Лёгкий", "Без стекла, блюра и Material You", 0xFF1E2229, 0xFF2563EB)
+    APPLE_GLASS("Liquid Glass", "Liquid Glass", "Чистое стекло и линза", "Clear glass & lens", 0xFF12151B, 0xFF3B82F6),
+    FROSTED_ICE("Матовый лёд", "Frosted Ice", "Плотное стекло", "Frosted blur", 0xFF1C2330, 0xFF38BDF8),
+    PIXEL_EXPRESSIVE("Material 3", "Material 3", "Фигуры и тональные блоки", "Expressive shapes & tones", 0xFF1A1C22, 0xFF8AB4F8),
+    WINDOWS_FLUENT("Fluent 2", "Fluent 2", "Акрил и строгие углы", "Acrylic & crisp corners", 0xFF202020, 0xFF0078D4),
+    PURE_AMOLED("AMOLED", "AMOLED", "Чистый чёрный", "Pure black minimal", 0xFF000000, 0xFFE5E7EB),
+    WARM_PAPER("Тёплая бумага", "Warm Paper", "Светлый фон и сепия", "Light tone & sepia", 0xFFF4EFE6, 0xFFD97706),
+    CLASSIC_LITE("Базовый", "Classic", "Без стекла и эффектов", "Flat & lightweight", 0xFF1E2229, 0xFF2563EB);
+
+    fun title(en: Boolean): String = if (en) titleEn else titleRu
+    fun subtitle(en: Boolean): String = if (en) subtitleEn else subtitleRu
 }
 
 data class AppThemeConfig(
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val style: UiStyle = UiStyle.LIQUID_GLASS,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accent: AccentPreset = AccentPreset.DYNAMIC,
@@ -211,7 +279,7 @@ data class AppThemeConfig(
     // Panel positions & navigation behavior
     val navBarPosition: NavBarPosition = NavBarPosition.BOTTOM_FLOATING,
     val fabPosition: FabPosition = FabPosition.RIGHT_INLINE,
-    val navLabelMode: NavLabelMode = NavLabelMode.ALWAYS,
+    val navLabelMode: NavLabelMode = NavLabelMode.SELECTED_ONLY,
     val navBarHeightDp: Int = 64,
     val viewerOneHandMode: Boolean = false,
     val viewerStartImmersive: Boolean = false,
@@ -247,13 +315,14 @@ data class AppThemeConfig(
     val defaultDocFontSizeSp: Int = 16,
     val defaultDocLineHeight: Float = 1.48f,
     val defaultDocMarginDp: Int = 16,
-    val codeUseMonospace: Boolean = true
+    val codeUseMonospace: Boolean = true,
+    val codeWrapLines: Boolean = false
 ) {
-    fun activeAppFontLabel(): String =
-        appCustomFontFile?.substringBeforeLast('.')?.replace('_', ' ') ?: appFont.labelRu
+    fun activeAppFontLabel(en: Boolean = AppLocaleState.isEnglish): String =
+        appCustomFontFile?.substringBeforeLast('.')?.replace('_', ' ') ?: appFont.label(en)
 
-    fun activeDocFontLabel(): String =
-        docCustomFontFile?.substringBeforeLast('.')?.replace('_', ' ') ?: defaultDocFont.labelRu
+    fun activeDocFontLabel(en: Boolean = AppLocaleState.isEnglish): String =
+        docCustomFontFile?.substringBeforeLast('.')?.replace('_', ' ') ?: defaultDocFont.label(en)
 }
 
 class ThemeRepository(context: Context) {
@@ -286,28 +355,34 @@ class ThemeRepository(context: Context) {
                 }
                 isLoaded = true
                 _config.value = merged
+                AppLocaleState.isEnglish = merged.appLanguage.isEnglish()
             }
             toSave?.let { save(it) }
         }
     }
 
     fun update(transform: (AppThemeConfig) -> AppThemeConfig) {
-        val toPersist: AppThemeConfig? = synchronized(stateLock) {
+        val shouldPersist: Boolean = synchronized(stateLock) {
             if (!isLoaded) {
                 pendingUpdates.add(transform)
                 _config.update(transform)
-                null
+                AppLocaleState.isEnglish = _config.value.appLanguage.isEnglish()
+                false
             } else {
                 var snapshot = _config.value
                 _config.update { current ->
                     transform(current).also { snapshot = it }
                 }
-                snapshot
+                AppLocaleState.isEnglish = snapshot.appLanguage.isEnglish()
+                true
             }
         }
-        if (toPersist != null) {
+        if (shouldPersist) {
+            // ioScope is single-threaded (limitedParallelism(1)); reading latest config under stateLock
+            // guarantees out-of-order concurrent updates can never overwrite newer preferences on disk.
             ioScope.launch {
-                save(toPersist)
+                val latest = synchronized(stateLock) { _config.value }
+                save(latest)
             }
         }
     }
@@ -588,7 +663,8 @@ class ThemeRepository(context: Context) {
                 defaultDocFontSizeSp = d.defaultDocFontSizeSp,
                 defaultDocLineHeight = d.defaultDocLineHeight,
                 defaultDocMarginDp = d.defaultDocMarginDp,
-                codeUseMonospace = d.codeUseMonospace
+                codeUseMonospace = d.codeUseMonospace,
+                codeWrapLines = d.codeWrapLines
             )
         }
     }
@@ -597,6 +673,7 @@ class ThemeRepository(context: Context) {
         val tuningVersion = prefs.getInt("liquid_glass_tuning_v", 0)
         val upgradeOptics = tuningVersion < 2
         val loaded = AppThemeConfig(
+            appLanguage = enumPref("app_language", AppLanguage.SYSTEM),
             style = enumPref("style", UiStyle.LIQUID_GLASS),
             themeMode = enumPref("theme_mode", ThemeMode.SYSTEM),
             accent = enumPref("accent", AccentPreset.DYNAMIC),
@@ -622,7 +699,7 @@ class ThemeRepository(context: Context) {
             fileListSeparated = prefs.getBoolean("file_list_separated", false),
             navBarPosition = enumPref("nav_bar_pos", NavBarPosition.BOTTOM_FLOATING),
             fabPosition = enumPref("fab_pos", FabPosition.RIGHT_INLINE),
-            navLabelMode = enumPref("nav_label_mode", NavLabelMode.ALWAYS),
+            navLabelMode = enumPref("nav_label_mode", NavLabelMode.SELECTED_ONLY),
             navBarHeightDp = prefs.getInt("nav_bar_height_dp", 64).coerceIn(52, 74),
             viewerOneHandMode = prefs.getBoolean("viewer_one_hand", false),
             viewerStartImmersive = prefs.getBoolean("viewer_start_immersive", false),
@@ -653,7 +730,8 @@ class ThemeRepository(context: Context) {
             defaultDocFontSizeSp = prefs.getInt("doc_font_size_sp", 16).coerceIn(12, 28),
             defaultDocLineHeight = prefs.getFloat("doc_line_height", 1.48f).coerceIn(1.15f, 2.0f),
             defaultDocMarginDp = prefs.getInt("doc_margin_dp", 16).coerceIn(8, 28),
-            codeUseMonospace = prefs.getBoolean("code_use_mono", true)
+            codeUseMonospace = prefs.getBoolean("code_use_mono", true),
+            codeWrapLines = prefs.getBoolean("code_wrap_lines", false)
         )
         if (upgradeOptics) {
             save(loaded)
@@ -667,6 +745,7 @@ class ThemeRepository(context: Context) {
     private fun save(c: AppThemeConfig) {
         prefs.edit {
             putInt("liquid_glass_tuning_v", 2)
+            putString("app_language", c.appLanguage.name)
             putString("style", c.style.name)
             putString("theme_mode", c.themeMode.name)
             putString("accent", c.accent.name)
@@ -721,6 +800,7 @@ class ThemeRepository(context: Context) {
             putFloat("doc_line_height", c.defaultDocLineHeight)
             putInt("doc_margin_dp", c.defaultDocMarginDp)
             putBoolean("code_use_mono", c.codeUseMonospace)
+            putBoolean("code_wrap_lines", c.codeWrapLines)
         }
     }
 }

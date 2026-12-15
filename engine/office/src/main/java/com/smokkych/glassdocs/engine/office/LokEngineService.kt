@@ -259,7 +259,11 @@ class LokEngineService : Service() {
         }
 
         override fun openDocument(filePath: String?, password: String?): Boolean {
-            if (filePath.isNullOrBlank()) return false
+            if (filePath.isNullOrBlank()) {
+                lastErrCode = ERR_OPEN_FAILED
+                lastErrorMsg = "Empty file path"
+                return false
+            }
             return runOnLok(false) {
                 activeDocument?.let { old ->
                     runCatching { old.destroy() }
@@ -490,7 +494,11 @@ class LokEngineService : Service() {
         }.getOrDefault(false)
 
         override fun saveAs(outputPath: String?, format: String?, filterOptions: String?): Boolean {
-            if (outputPath.isNullOrBlank()) return false
+            if (outputPath.isNullOrBlank()) {
+                lastErrCode = ERR_SAVE_FAILED
+                lastErrorMsg = "Empty output path"
+                return false
+            }
             return runOnLok(false) {
                 val doc = activeDocument ?: return@runOnLok false
                 val outFile = File(outputPath)
@@ -534,6 +542,8 @@ class LokEngineService : Service() {
             password: String?
         ): Boolean {
             if (inputPath.isNullOrBlank() || outputPath.isNullOrBlank() || targetFormat.isNullOrBlank()) {
+                lastErrCode = ERR_CONVERT_FAILED
+                lastErrorMsg = "Invalid conversion arguments"
                 return false
             }
             return runOnLok(false) {

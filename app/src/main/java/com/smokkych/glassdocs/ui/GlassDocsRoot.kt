@@ -23,8 +23,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -67,13 +71,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smokkych.glassdocs.AppContainer
 import com.smokkych.glassdocs.MainNavViewModel
-import com.smokkych.glassdocs.R
 import com.smokkych.glassdocs.core.files.suspendRunCatching
 import com.smokkych.glassdocs.core.ui.AdaptiveModalHostState
 import com.smokkych.glassdocs.core.ui.AdaptiveModalOverlay
@@ -84,6 +86,7 @@ import com.smokkych.glassdocs.core.ui.LiquidBottomBar
 import com.smokkych.glassdocs.core.ui.LiquidNavItem
 import com.smokkych.glassdocs.core.ui.LocalGlassBackdrop
 import com.smokkych.glassdocs.core.ui.LocalIsDarkTheme
+import com.smokkych.glassdocs.core.ui.LocalIsEnglish
 import com.smokkych.glassdocs.core.ui.LocalModalHost
 import com.smokkych.glassdocs.core.ui.LocalSurfaceBackdrop
 import com.smokkych.glassdocs.core.ui.LocalThemeConfig
@@ -92,6 +95,7 @@ import com.smokkych.glassdocs.core.ui.UiStyle
 import com.smokkych.glassdocs.core.ui.adaptiveFabShape
 import com.smokkych.glassdocs.core.ui.buildNavTransition
 import com.smokkych.glassdocs.core.ui.glassRoot
+import com.smokkych.glassdocs.core.ui.loc
 import com.smokkych.glassdocs.core.ui.rememberGlassBackdrop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -143,7 +147,7 @@ fun GlassDocsRoot(
     container: AppContainer,
     navViewModel: MainNavViewModel,
     incomingUri: Uri?,
-    blockedUriWarning: String?,
+    blockedUriWarning: Boolean,
     onIncomingUriConsumed: () -> Unit,
     onBlockedWarningConsumed: () -> Unit
 ) {
@@ -151,6 +155,7 @@ fun GlassDocsRoot(
     val scope = rememberCoroutineScope()
     val themeConfig = LocalThemeConfig.current
     val isDark = LocalIsDarkTheme.current
+    val isEn = LocalIsEnglish.current
     val backdrop = rememberGlassBackdrop()
     val modalHost = remember { AdaptiveModalHostState() }
     val rootSnackbarHost = remember { SnackbarHostState() }
@@ -186,9 +191,11 @@ fun GlassDocsRoot(
         container.fileRepository.refreshAll()
     }
 
-    LaunchedEffect(blockedUriWarning) {
-        if (!blockedUriWarning.isNullOrBlank()) {
-            rootSnackbarHost.showSnackbar(blockedUriWarning)
+    LaunchedEffect(blockedUriWarning, isEn) {
+        if (blockedUriWarning) {
+            rootSnackbarHost.showSnackbar(
+                loc(isEn, "Заблокирован небезопасный URI документа", "Blocked unsafe document URI")
+            )
             onBlockedWarningConsumed()
         }
     }
@@ -201,7 +208,7 @@ fun GlassDocsRoot(
             }.onSuccess { doc ->
                 navViewModel.openDocument(doc)
             }.onFailure { err ->
-                rootSnackbarHost.showSnackbar(err.localizedMessage ?: "Не удалось открыть файл")
+                rootSnackbarHost.showSnackbar(err.localizedMessage ?: loc(isEn, "Не удалось открыть файл", "Failed to open file"))
             }
             onIncomingUriConsumed()
         }
@@ -218,7 +225,7 @@ fun GlassDocsRoot(
                 }.onSuccess { doc ->
                     navViewModel.openDocument(doc)
                 }.onFailure { err ->
-                    rootSnackbarHost.showSnackbar(err.localizedMessage ?: "Не удалось открыть выбранный файл")
+                    rootSnackbarHost.showSnackbar(err.localizedMessage ?: loc(isEn, "Не удалось открыть выбранный файл", "Failed to open selected file"))
                 }
             }
         }
@@ -234,7 +241,7 @@ fun GlassDocsRoot(
                     container.fileRepository.pinSafFolder(treeUri)
                 }.getOrDefault(false)
                 if (!ok) {
-                    rootSnackbarHost.showSnackbar("Не удалось закрепить папку")
+                    rootSnackbarHost.showSnackbar(loc(isEn, "Не удалось закрепить папку", "Could not pin folder"))
                 }
             }
         }
@@ -250,14 +257,15 @@ fun GlassDocsRoot(
                     container.fileRepository.persistUriPermission(uri)
                     withContext(Dispatchers.IO) {
                         val out = context.contentResolver.openOutputStream(uri)
-                            ?: error("Не удалось записать новый файл")
-                        out.use { it.write("# Новый документ\n\n".toByteArray()) }
+                            ?: error(loc(isEn, "Не удалось записать новый файл", "Could not write new file"))
+                        val header = if (isEn) "# New document\n\n" else "# Новый документ\n\n"
+                        out.use { it.write(header.toByteArray()) }
                     }
                     container.fileRepository.resolveDocumentFromUri(uri, persistPermission = true)
                 }.onSuccess { doc ->
                     navViewModel.openDocument(doc)
                 }.onFailure { err ->
-                    rootSnackbarHost.showSnackbar(err.localizedMessage ?: "Не удалось создать Markdown-файл")
+                    rootSnackbarHost.showSnackbar(err.localizedMessage ?: loc(isEn, "Не удалось создать Markdown-файл", "Failed to create Markdown file"))
                 }
             }
         }
@@ -273,14 +281,14 @@ fun GlassDocsRoot(
                     container.fileRepository.persistUriPermission(uri)
                     withContext(Dispatchers.IO) {
                         val out = context.contentResolver.openOutputStream(uri)
-                            ?: error("Не удалось записать новый файл")
+                            ?: error(loc(isEn, "Не удалось записать новый файл", "Could not write new file"))
                         out.use { it.write(ByteArray(0)) }
                     }
                     container.fileRepository.resolveDocumentFromUri(uri, persistPermission = true)
                 }.onSuccess { doc ->
                     navViewModel.openDocument(doc)
                 }.onFailure { err ->
-                    rootSnackbarHost.showSnackbar(err.localizedMessage ?: "Не удалось создать текстовый файл")
+                    rootSnackbarHost.showSnackbar(err.localizedMessage ?: loc(isEn, "Не удалось создать текстовый файл", "Failed to create text file"))
                 }
             }
         }
@@ -292,7 +300,9 @@ fun GlassDocsRoot(
         container.refreshAllFilesAccessAsync()
         if (!granted) {
             scope.launch {
-                rootSnackbarHost.showSnackbar("Доступ к хранилищу не выдан — можно открывать файлы через SAF")
+                rootSnackbarHost.showSnackbar(
+                    loc(isEn, "Доступ к хранилищу не выдан — файлы можно открывать через «+»", "Storage access denied — open files via «+»")
+                )
             }
         }
     }
@@ -308,21 +318,33 @@ fun GlassDocsRoot(
     }
 
     val navItems = listOf(
-        LiquidNavItem("files", stringResource(R.string.tab_files), Icons.Rounded.Description),
-        LiquidNavItem("favorites", stringResource(R.string.tab_favorites), Icons.Rounded.Star),
-        LiquidNavItem("converter", stringResource(R.string.tab_converter), Icons.Rounded.SwapHoriz),
-        LiquidNavItem("settings", stringResource(R.string.tab_settings), Icons.Rounded.Settings)
+        LiquidNavItem("files", loc("Файлы", "Files"), Icons.Rounded.Description),
+        LiquidNavItem("favorites", loc("Избранное", "Favorites"), Icons.Rounded.Star),
+        LiquidNavItem("converter", loc("Конвертер", "Convert"), Icons.Rounded.SwapHoriz),
+        LiquidNavItem("settings", loc("Настройки", "Settings"), Icons.Rounded.Settings)
     )
 
+    val navInsetBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val topExtraPad = if (themeConfig.navBarPosition == NavBarPosition.TOP) {
         (themeConfig.navBarHeightDp + 24).dp
     } else {
         0.dp
     }
     val bottomExtraPad = when (themeConfig.navBarPosition) {
-        NavBarPosition.TOP -> if (themeConfig.fabPosition == FabPosition.IN_HEADER) 28.dp else 96.dp
-        NavBarPosition.BOTTOM_DOCKED -> (themeConfig.navBarHeightDp + 34).dp
-        NavBarPosition.BOTTOM_FLOATING -> (themeConfig.navBarHeightDp + 48).dp
+        NavBarPosition.TOP ->
+            if (themeConfig.fabPosition == FabPosition.IN_HEADER) navInsetBottom + 24.dp else navInsetBottom + 96.dp
+        NavBarPosition.BOTTOM_DOCKED ->
+            if (themeConfig.fabPosition == FabPosition.IN_HEADER) {
+                themeConfig.navBarHeightDp.dp + navInsetBottom + 20.dp
+            } else {
+                themeConfig.navBarHeightDp.dp + navInsetBottom + 96.dp
+            }
+        NavBarPosition.BOTTOM_FLOATING ->
+            if (themeConfig.fabPosition == FabPosition.ABOVE_RIGHT) {
+                themeConfig.navBarHeightDp.dp + navInsetBottom + 104.dp
+            } else {
+                themeConfig.navBarHeightDp.dp + navInsetBottom + 36.dp
+            }
     }
 
     val fabButton: @Composable () -> Unit = {
@@ -444,11 +466,27 @@ fun GlassDocsRoot(
                     Modifier
                         .statusBarsPadding()
                         .padding(top = topExtraPad + 64.dp, end = 16.dp)
+                themeConfig.navBarPosition == NavBarPosition.BOTTOM_DOCKED ->
+                    Modifier
+                        .navigationBarsPadding()
+                        .padding(
+                            start = if (themeConfig.fabPosition == FabPosition.LEFT_INLINE) 16.dp else 0.dp,
+                            end = if (themeConfig.fabPosition == FabPosition.LEFT_INLINE) 0.dp else 16.dp,
+                            bottom = (themeConfig.navBarHeightDp + 88).dp
+                        )
+                themeConfig.navBarPosition == NavBarPosition.TOP ->
+                    Modifier
+                        .navigationBarsPadding()
+                        .padding(
+                            start = if (themeConfig.fabPosition == FabPosition.LEFT_INLINE) 16.dp else 0.dp,
+                            end = if (themeConfig.fabPosition == FabPosition.LEFT_INLINE) 0.dp else 16.dp,
+                            bottom = 86.dp
+                        )
                 themeConfig.fabPosition == FabPosition.LEFT_INLINE ->
                     Modifier
                         .navigationBarsPadding()
                         .padding(start = 16.dp, bottom = (themeConfig.navBarHeightDp + 24).dp)
-                themeConfig.fabPosition == FabPosition.ABOVE_RIGHT || themeConfig.navBarPosition == NavBarPosition.BOTTOM_DOCKED ->
+                themeConfig.fabPosition == FabPosition.ABOVE_RIGHT ->
                     Modifier
                         .navigationBarsPadding()
                         .padding(end = 16.dp, bottom = (themeConfig.navBarHeightDp + 96).dp)
@@ -473,7 +511,7 @@ fun GlassDocsRoot(
                     Column(modifier = Modifier.padding(8.dp)) {
                         FabMenuItem(
                             icon = Icons.Rounded.FolderOpen,
-                            label = stringResource(R.string.open_file_saf),
+                            label = loc("Открыть файл", "Open file"),
                             onClick = {
                                 fabMenuExpanded = false
                                 openDocLauncher.launch(arrayOf("*/*"))
@@ -485,7 +523,7 @@ fun GlassDocsRoot(
                         )
                         FabMenuItem(
                             icon = Icons.Rounded.Description,
-                            label = stringResource(R.string.create_md),
+                            label = loc("Новый Markdown (.md)", "New Markdown (.md)"),
                             onClick = {
                                 fabMenuExpanded = false
                                 createMarkdownLauncher.launch("note.md")
@@ -493,7 +531,7 @@ fun GlassDocsRoot(
                         )
                         FabMenuItem(
                             icon = Icons.Rounded.Description,
-                            label = stringResource(R.string.create_txt),
+                            label = loc("Новый текст (.txt)", "New Text (.txt)"),
                             onClick = {
                                 fabMenuExpanded = false
                                 createPlainTextLauncher.launch("note.txt")
@@ -564,12 +602,11 @@ fun GlassDocsRoot(
                         }
                     }
 
+                    // Docked bar extends full-bleed all the way down behind the gesture bar (inset handled inside LiquidBottomBar)
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.01f))
-                            .navigationBarsPadding()
                     ) {
                         LiquidBottomBar(
                             items = navItems,
@@ -585,6 +622,24 @@ fun GlassDocsRoot(
                 }
 
                 NavBarPosition.BOTTOM_FLOATING -> {
+                    // Opaque-bottom gradient scrim hiding cut-off list text under the floating dock slit
+                    // while leaving the glass pill above it 100% live-refracting from backdrop.
+                    val scrimBase = MaterialTheme.colorScheme.background
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(navInsetBottom + (themeConfig.navBarHeightDp * 0.56f + 24f).dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    0.46f to scrimBase.copy(alpha = 0.88f),
+                                    0.72f to scrimBase.copy(alpha = 0.98f),
+                                    1.0f to scrimBase
+                                )
+                            )
+                    )
+
                     if (themeConfig.fabPosition == FabPosition.ABOVE_RIGHT) {
                         Box(
                             modifier = Modifier

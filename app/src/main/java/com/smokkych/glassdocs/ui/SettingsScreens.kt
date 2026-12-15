@@ -37,10 +37,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ViewQuilt
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -61,6 +59,7 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +78,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -93,7 +93,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -107,13 +106,13 @@ import com.smokkych.glassdocs.AppIconCategory
 import com.smokkych.glassdocs.AppIconManager
 import com.smokkych.glassdocs.AppIconOption
 import com.smokkych.glassdocs.BuildConfig
-import com.smokkych.glassdocs.R
 import com.smokkych.glassdocs.UpdateCheckResult
 import com.smokkych.glassdocs.core.ui.AccentPreset
 import com.smokkych.glassdocs.core.ui.AdaptiveDialog
 import com.smokkych.glassdocs.core.ui.AdaptiveGroupedList
 import com.smokkych.glassdocs.core.ui.AdaptiveSectionCard
 import com.smokkych.glassdocs.core.ui.AdaptiveSwitch
+import com.smokkych.glassdocs.core.ui.AppLanguage
 import com.smokkych.glassdocs.core.ui.AppStylePreset
 import com.smokkych.glassdocs.core.ui.AppThemeConfig
 import com.smokkych.glassdocs.core.ui.BlurQuality
@@ -127,6 +126,7 @@ import com.smokkych.glassdocs.core.ui.HeaderBoldness
 import com.smokkych.glassdocs.core.ui.LensSpring
 import com.smokkych.glassdocs.core.ui.LensStyle
 import com.smokkych.glassdocs.core.ui.LocalIsDarkTheme
+import com.smokkych.glassdocs.core.ui.LocalIsEnglish
 import com.smokkych.glassdocs.core.ui.LocalModalHost
 import com.smokkych.glassdocs.core.ui.LocalThemeConfig
 import com.smokkych.glassdocs.core.ui.M3ExpressiveShape
@@ -139,13 +139,14 @@ import com.smokkych.glassdocs.core.ui.SurfaceGlassContainer
 import com.smokkych.glassdocs.core.ui.ThemeMode
 import com.smokkych.glassdocs.core.ui.UiDensity
 import com.smokkych.glassdocs.core.ui.UiStyle
+import com.smokkych.glassdocs.core.ui.WallpaperPalette
 import com.smokkych.glassdocs.core.ui.adaptiveBadgeShape
 import com.smokkych.glassdocs.core.ui.adaptiveChipCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveStyleIconShape
-import com.smokkych.glassdocs.core.ui.WallpaperPalette
 import com.smokkych.glassdocs.core.ui.buildNavTransition
 import com.smokkych.glassdocs.core.ui.glassRoot
+import com.smokkych.glassdocs.core.ui.loc
 import com.smokkych.glassdocs.core.ui.rememberGlassBackdrop
 import com.smokkych.glassdocs.core.ui.toComposeShape
 import kotlinx.coroutines.Dispatchers
@@ -186,7 +187,7 @@ fun SettingsTabScreen(
 ) {
     val context = LocalContext.current
     val config by container.themeRepository.config.collectAsState()
-    var currentSection by remember { mutableStateOf(SettingsSection.ROOT) }
+    var currentSection by rememberSaveable { mutableStateOf(SettingsSection.ROOT) }
     var activeAppIcon by remember { mutableStateOf(AppIconOption.DEFAULT) }
 
     LaunchedEffect(Unit) {
@@ -313,44 +314,46 @@ private fun SettingsHubMenu(
     bottomExtraPadding: Dp,
     onOpenSection: (SettingsSection) -> Unit
 ) {
+    val isEn = LocalIsEnglish.current
     val hasScanner by container.allFilesAccess.collectAsState()
 
     val customizationItems = listOf(
         SettingsMenuItem(
             section = SettingsSection.APPEARANCE,
             icon = Icons.Rounded.Palette,
-            title = "Пресеты, тема и цвета",
-            subtitle = "${config.style.labelRu} • ${config.themeMode.labelRu}" + if (config.amoledPureBlack) " • AMOLED чёрный" else ""
+            title = loc("Тема и цвета", "Theme & colors"),
+            subtitle = "${config.style.label(isEn)} • ${config.themeMode.label(isEn)}" +
+                if (config.amoledPureBlack) " • AMOLED" else ""
         ),
         SettingsMenuItem(
             section = SettingsSection.APP_ICON,
             icon = Icons.Rounded.Apps,
-            title = "Иконка приложения",
-            subtitle = "${activeAppIcon.titleRu} • ${AppIconOption.entries.size} стилей"
+            title = loc("Иконка приложения", "App icon"),
+            subtitle = activeAppIcon.title(isEn)
         ),
         SettingsMenuItem(
             section = SettingsSection.TYPOGRAPHY,
             icon = Icons.Rounded.FontDownload,
-            title = "Шрифт и типографика UI",
-            subtitle = "${config.activeAppFontLabel()} • ${(config.appFontScale * 100).toInt()}% • ${config.headerBoldness.labelRu}"
+            title = loc("Шрифт интерфейса", "Interface font"),
+            subtitle = "${config.activeAppFontLabel(isEn)} • ${(config.appFontScale * 100).toInt()}%"
         ),
         SettingsMenuItem(
             section = SettingsSection.ANIMATIONS,
             icon = Icons.Rounded.Animation,
-            title = "Анимации и переходы",
-            subtitle = "${config.navTransitionStyle.labelRu} • Скорость ${"%.1fx".format(config.animationSpeed)}"
+            title = loc("Анимации", "Animations"),
+            subtitle = "${config.navTransitionStyle.label(isEn)} • ${"%.1fx".format(config.animationSpeed)}"
         ),
         SettingsMenuItem(
             section = SettingsSection.GEOMETRY,
             icon = Icons.Rounded.RoundedCorner,
-            title = "Углы, формы и плотность",
-            subtitle = "Карточки ${config.cornerRadiusDp} dp • Чипы ${config.chipCornerDp} dp • ${config.uiDensity.labelRu}"
+            title = loc("Углы и плотность", "Corners & density"),
+            subtitle = "${config.cornerRadiusDp} dp • ${config.uiDensity.label(isEn)}"
         ),
         SettingsMenuItem(
             section = SettingsSection.PANELS,
             icon = Icons.AutoMirrored.Rounded.ViewQuilt,
-            title = "Положение панелей и навигация",
-            subtitle = "${config.navBarPosition.labelRu} • FAB: ${config.fabPosition.labelRu}"
+            title = loc("Панели и навигация", "Bars & navigation"),
+            subtitle = config.navBarPosition.label(isEn)
         )
     )
 
@@ -358,20 +361,20 @@ private fun SettingsHubMenu(
         SettingsMenuItem(
             section = SettingsSection.LIQUID_GLASS,
             icon = Icons.Rounded.BlurOn,
-            title = "Настройки Liquid Glass",
-            subtitle = "Блюр ${config.glassBlurRadiusDp.toInt()} dp • Линза: ${config.lensStyle.labelRu}"
+            title = "Liquid Glass",
+            subtitle = "${loc(isEn, "Размытие", "Blur")} ${config.glassBlurRadiusDp.toInt()} dp • ${config.lensStyle.label(isEn)}"
         ),
         SettingsMenuItem(
             section = SettingsSection.MATERIAL_3,
             icon = Icons.Rounded.Category,
-            title = "Настройки Material 3",
-            subtitle = "Фигура: ${config.m3Shape.labelRu} • ${if (config.m3SegmentedGroups) "Сегменты Android 16" else "Карточки"}"
+            title = "Material 3",
+            subtitle = config.m3Shape.label(isEn)
         ),
         SettingsMenuItem(
             section = SettingsSection.FLUENT_2,
             icon = Icons.Rounded.GridView,
-            title = "Настройки Fluent 2",
-            subtitle = "${config.fluentMaterial.labelRu} • Углы ${config.fluentCornerDp} dp • Шум ${(config.fluentNoiseIntensity * 100).toInt()}%"
+            title = "Fluent 2",
+            subtitle = "${config.fluentMaterial.label(isEn)} • ${config.fluentCornerDp} dp"
         )
     )
 
@@ -379,19 +382,20 @@ private fun SettingsHubMenu(
         SettingsMenuItem(
             section = SettingsSection.DOCUMENTS,
             icon = Icons.Rounded.Description,
-            title = "Документы по умолчанию",
-            subtitle = "${config.activeDocFontLabel()} • ${config.defaultDocFontSizeSp} sp • ${config.pageMode.labelRu}"
+            title = loc("Чтение", "Reading"),
+            subtitle = "${config.activeDocFontLabel(isEn)} • ${config.defaultDocFontSizeSp} sp • ${config.pageMode.label(isEn)}"
         ),
         SettingsMenuItem(
             section = SettingsSection.STORAGE,
             icon = Icons.Rounded.Folder,
-            title = "Хранилище и сканер",
-            subtitle = if (hasScanner) "Авто-сканер активен" else "Только SAF"
+            title = loc("Хранилище", "Storage"),
+            subtitle = if (hasScanner) loc(isEn, "Автосканер активен", "Auto-scanner active")
+                else loc(isEn, "Выбор вручную", "Manual picker")
         ),
         SettingsMenuItem(
             section = SettingsSection.ABOUT,
             icon = Icons.Rounded.Info,
-            title = "О приложении и обновления",
+            title = loc("О приложении", "About"),
             subtitle = "GlassDocs ${BuildConfig.VERSION_NAME}"
         )
     )
@@ -410,13 +414,27 @@ private fun SettingsHubMenu(
     ) {
         item {
             ScreenTitleHeader(
-                title = stringResource(R.string.settings_title),
-                subtitle = "Стиль: ${config.style.labelRu}"
+                title = loc("Настройки", "Settings")
             )
         }
 
         item {
-            SectionCaption("Кастомизация")
+            AdaptiveSectionCard(title = loc("Язык", "Language")) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppLanguage.entries.forEach { lang ->
+                        SelectableChip(
+                            label = lang.label(isEn),
+                            selected = config.appLanguage == lang,
+                            modifier = Modifier.weight(1f),
+                            onClick = { container.themeRepository.update { it.copy(appLanguage = lang) } }
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            SectionCaption(loc("Оформление", "Appearance"))
             Spacer(Modifier.height(6.dp))
             AdaptiveGroupedList(items = customizationItems) { item, _ ->
                 SettingsRowItem(item = item, onClick = { onOpenSection(item.section) })
@@ -424,7 +442,7 @@ private fun SettingsHubMenu(
         }
 
         item {
-            SectionCaption("Тонкая настройка дизайн-систем")
+            SectionCaption(loc("Стили", "Styles"))
             Spacer(Modifier.height(6.dp))
             AdaptiveGroupedList(items = engineStyleItems) { item, _ ->
                 SettingsRowItem(item = item, onClick = { onOpenSection(item.section) })
@@ -432,7 +450,7 @@ private fun SettingsHubMenu(
         }
 
         item {
-            SectionCaption("Чтение, файлы и система")
+            SectionCaption(loc("Приложение", "App"))
             Spacer(Modifier.height(6.dp))
             AdaptiveGroupedList(items = appItems) { item, _ ->
                 SettingsRowItem(item = item, onClick = { onOpenSection(item.section) })
@@ -563,6 +581,7 @@ private fun AppearanceSubmenu(
     bottomExtraPadding: Dp,
     onBack: () -> Unit
 ) {
+    val isEn = LocalIsEnglish.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -570,10 +589,10 @@ private fun AppearanceSubmenu(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp + topExtraPadding, bottom = bottomExtraPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { SubmenuTopBar(title = "Пресеты, тема и цвета", onBack = onBack) }
+        item { SubmenuTopBar(title = loc("Тема и цвета", "Theme & colors"), onBack = onBack) }
 
         item {
-            AdaptiveSectionCard(title = "Готовые пресеты стиля") {
+            AdaptiveSectionCard(title = loc("Пресеты", "Presets")) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -591,7 +610,7 @@ private fun AppearanceSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = stringResource(R.string.style_section)) {
+            AdaptiveSectionCard(title = loc("Стиль интерфейса", "Interface style")) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     UiStyle.entries.chunked(2).forEach { pair ->
                         Row(
@@ -600,7 +619,7 @@ private fun AppearanceSubmenu(
                         ) {
                             pair.forEach { style ->
                                 SelectableChip(
-                                    label = style.labelRu,
+                                    label = style.label(isEn),
                                     selected = config.style == style,
                                     modifier = Modifier.weight(1f),
                                     onClick = { container.themeRepository.update { it.copy(style = style) } }
@@ -613,11 +632,11 @@ private fun AppearanceSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = stringResource(R.string.theme_mode_section)) {
+            AdaptiveSectionCard(title = loc("Тема", "Theme")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { mode ->
                         SelectableChip(
-                            label = mode.labelRu,
+                            label = mode.label(isEn),
                             selected = config.themeMode == mode,
                             modifier = Modifier.weight(1f),
                             onClick = { container.themeRepository.update { it.copy(themeMode = mode) } }
@@ -625,8 +644,8 @@ private fun AppearanceSubmenu(
                     }
                 }
                 ToggleSettingRow(
-                    title = "Чистый AMOLED-чёрный фон (#000)",
-                    subtitle = "Включает абсолютно чёрный фон в тёмной теме для любого стиля (Liquid Glass, M3, Fluent)",
+                    title = loc("Чистый чёрный фон", "Pure black background"),
+                    subtitle = loc("Для AMOLED-экранов в тёмной теме", "True black in dark mode"),
                     checked = config.amoledPureBlack,
                     onCheckedChange = { checked ->
                         container.themeRepository.update { it.copy(amoledPureBlack = checked) }
@@ -641,10 +660,12 @@ private fun AppearanceSubmenu(
     }
 }
 
-private enum class IconPreviewWallpaper(val labelRu: String) {
-    GRADIENT("Градиент"),
-    DARK("Тёмные"),
-    LIGHT("Светлые")
+private enum class IconPreviewWallpaper(val labelRu: String, val labelEn: String) {
+    GRADIENT("Градиент", "Gradient"),
+    DARK("Тёмные", "Dark"),
+    LIGHT("Светлые", "Light");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
 private fun IconPreviewWallpaper.toBrush(): Brush = when (this) {
@@ -689,6 +710,7 @@ private fun AppIconSubmenu(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isDark = LocalIsDarkTheme.current
+    val isEn = LocalIsEnglish.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val iconSwitchMutex = remember { Mutex() }
     var previewWallpaper by remember { mutableStateOf(IconPreviewWallpaper.GRADIENT) }
@@ -737,10 +759,10 @@ private fun AppIconSubmenu(
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { SubmenuTopBar(title = "Иконка приложения", onBack = onBack) }
+        item { SubmenuTopBar(title = loc("Иконка приложения", "App icon"), onBack = onBack) }
 
         item {
-            AdaptiveSectionCard(title = "Предпросмотр на рабочем столе") {
+            AdaptiveSectionCard(title = loc("Предпросмотр", "Preview")) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -757,7 +779,7 @@ private fun AppIconSubmenu(
                         if (heroBitmap != null) {
                             Image(
                                 bitmap = heroBitmap,
-                                contentDescription = activeIcon.titleRu,
+                                contentDescription = activeIcon.title(isEn),
                                 modifier = Modifier.size(74.dp)
                             )
                         } else {
@@ -778,7 +800,7 @@ private fun AppIconSubmenu(
                 ) {
                     IconPreviewWallpaper.entries.forEach { wp ->
                         SelectableChip(
-                            label = wp.labelRu,
+                            label = wp.label(isEn),
                             selected = previewWallpaper == wp,
                             modifier = Modifier.weight(1f),
                             onClick = { previewWallpaper = wp }
@@ -786,15 +808,13 @@ private fun AppIconSubmenu(
                     }
                 }
 
-                Text(
-                    text = statusMessage ?: "Текущая иконка: «${activeIcon.titleRu}». Нажмите на любой стиль ниже — лаунчер обновит значок на рабочем столе за 1–2 секунды.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (statusMessage != null) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
+                statusMessage?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
 
                 if (hasSystemIconPack) {
                     Row(
@@ -813,7 +833,11 @@ private fun AppIconSubmenu(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "На устройстве активен пакет иконок Samsung Theme Park — он принудительно перекрывает значок GlassDocs в лаунчере. Чтобы отобразилась выбранная здесь иконка, сбросьте GlassDocs в Theme Park или отключите системный пакет иконок.",
+                            text = loc(
+                                isEn,
+                                "Активен системный пакет иконок Theme Park — он перекрывает значок GlassDocs в лаунчере.",
+                                "A system icon pack (Theme Park) is active and overrides the GlassDocs launcher icon."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
@@ -825,7 +849,7 @@ private fun AppIconSubmenu(
         AppIconCategory.entries.forEach { category ->
             val options = AppIconOption.entries.filter { it.category == category }
             item(key = category.name) {
-                AdaptiveSectionCard(title = category.labelRu) {
+                AdaptiveSectionCard(title = category.label(isEn)) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         options.chunked(2).forEach { rowItems ->
                             Row(
@@ -854,7 +878,11 @@ private fun AppIconSubmenu(
                                             .clickable {
                                                 if (option != activeIcon) {
                                                     onIconChanged(option)
-                                                    statusMessage = "Применяем «${option.titleRu}»…"
+                                                    statusMessage = loc(
+                                                        isEn,
+                                                        "Применяем «${option.title(false)}»…",
+                                                        "Applying \"${option.title(true)}\"…"
+                                                    )
                                                     scope.launch {
                                                         iconSwitchMutex.withLock {
                                                             val changed = withContext(Dispatchers.IO) {
@@ -865,9 +893,13 @@ private fun AppIconSubmenu(
                                                             }
                                                             onIconChanged(verified)
                                                             statusMessage = if (changed) {
-                                                                "Иконка «${verified.titleRu}» применена — лаунчер обновит значок через 1–2 сек."
+                                                                loc(
+                                                                    isEn,
+                                                                    "Применено: ${verified.title(false)}",
+                                                                    "Applied: ${verified.title(true)}"
+                                                                )
                                                             } else {
-                                                                "Иконка «${verified.titleRu}» уже активна."
+                                                                null
                                                             }
                                                         }
                                                     }
@@ -878,7 +910,7 @@ private fun AppIconSubmenu(
                                         if (selected) {
                                             Icon(
                                                 imageVector = Icons.Rounded.CheckCircle,
-                                                contentDescription = "Выбрано",
+                                                contentDescription = loc("Выбрано", "Selected"),
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier
                                                     .align(Alignment.TopEnd)
@@ -910,14 +942,14 @@ private fun AppIconSubmenu(
                                                 if (bmp != null) {
                                                     Image(
                                                         bitmap = bmp,
-                                                        contentDescription = option.titleRu,
+                                                        contentDescription = option.title(isEn),
                                                         modifier = Modifier.size(56.dp)
                                                     )
                                                 }
                                             }
                                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                                 Text(
-                                                    text = option.titleRu,
+                                                    text = option.title(isEn),
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = MaterialTheme.colorScheme.onSurface,
@@ -926,7 +958,7 @@ private fun AppIconSubmenu(
                                                     textAlign = TextAlign.Center
                                                 )
                                                 Text(
-                                                    text = option.subtitleRu,
+                                                    text = option.subtitle(isEn),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
@@ -946,15 +978,6 @@ private fun AppIconSubmenu(
                 }
             }
         }
-
-        item {
-            Text(
-                text = "Совет: адаптивные и монохромные иконки поддерживают тематические значки Android (Material You), а 3 прозрачных стеклянных стиля используют настоящую альфа-прозрачность поверх обоев.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-        }
     }
 }
 
@@ -966,6 +989,7 @@ private fun TypographySubmenu(
     bottomExtraPadding: Dp,
     onBack: () -> Unit
 ) {
+    val isEn = LocalIsEnglish.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -975,11 +999,11 @@ private fun TypographySubmenu(
     ) {
         item {
             SubmenuTopBar(
-                title = "Шрифт и типографика UI",
+                title = loc("Шрифт интерфейса", "Interface font"),
                 onBack = onBack,
                 trailingAction = {
                     IconButton(onClick = { container.themeRepository.resetTypographyAndMotion() }) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Сбросить", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = loc("Сбросить", "Reset"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             )
@@ -989,12 +1013,16 @@ private fun TypographySubmenu(
         item {
             AdaptiveSectionCard {
                 Text(
-                    text = "GlassDocs Интерфейс",
+                    text = "GlassDocs",
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Выбранный шрифт и масштаб сразу применяются ко всему интерфейсу: заголовкам, спискам файлов, вкладкам и кнопкам.",
+                    text = loc(
+                        isEn,
+                        "Быстрая рыжая лиса • 1234567890",
+                        "The quick brown fox jumps • 1234567890"
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1013,12 +1041,12 @@ private fun TypographySubmenu(
                         it.copy(appCustomFontFile = fileName, docCustomFontFile = fileName)
                     }
                 },
-                alsoApplyLabel = "Везде (UI + документы)"
+                alsoApplyLabel = loc("Везде", "Everywhere")
             )
         }
 
         item {
-            AdaptiveSectionCard(title = "Встроенные шрифты интерфейса") {
+            AdaptiveSectionCard(title = loc("Шрифты", "Fonts")) {
                 val chipRadius = adaptiveChipCornerDp(config)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     DocumentFont.entries.chunked(2).forEach { pair ->
@@ -1045,7 +1073,7 @@ private fun TypographySubmenu(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = font.labelRu,
+                                        text = font.label(isEn),
                                         fontFamily = font.toFontFamily(),
                                         fontSize = 13.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
@@ -1064,9 +1092,9 @@ private fun TypographySubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Масштаб и акценты текста") {
+            AdaptiveSectionCard(title = loc("Размер и жирность", "Scale & weight")) {
                 LabeledSliderRow(
-                    label = "Масштаб текста интерфейса",
+                    label = loc("Масштаб текста", "Text scale"),
                     valueText = "${(config.appFontScale * 100).toInt()}%",
                     value = config.appFontScale,
                     range = 0.85f..1.25f,
@@ -1074,14 +1102,14 @@ private fun TypographySubmenu(
                 )
 
                 Text(
-                    text = "Жирность заголовков",
+                    text = loc("Заголовки", "Headers"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HeaderBoldness.entries.forEach { b ->
                         SelectableChip(
-                            label = b.labelRu,
+                            label = b.label(isEn),
                             selected = config.headerBoldness == b,
                             modifier = Modifier.weight(1f),
                             onClick = { container.themeRepository.update { it.copy(headerBoldness = b) } }
@@ -1101,6 +1129,7 @@ private fun AnimationsSubmenu(
     bottomExtraPadding: Dp,
     onBack: () -> Unit
 ) {
+    val isEn = LocalIsEnglish.current
     var demoStep by remember { mutableIntStateOf(0) }
 
     LazyColumn(
@@ -1112,11 +1141,11 @@ private fun AnimationsSubmenu(
     ) {
         item {
             SubmenuTopBar(
-                title = "Анимации и переходы",
+                title = loc("Анимации", "Animations"),
                 onBack = onBack,
                 trailingAction = {
                     IconButton(onClick = { container.themeRepository.resetTypographyAndMotion() }) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Сбросить", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = loc("Сбросить", "Reset"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             )
@@ -1124,17 +1153,17 @@ private fun AnimationsSubmenu(
 
         // Interactive transition preview card
         item {
-            AdaptiveSectionCard(title = "Тест анимации перехода") {
+            AdaptiveSectionCard(title = loc("Предпросмотр", "Preview")) {
                 AnimatedContent(
                     targetState = demoStep,
                     transitionSpec = { buildNavTransition(config, forward = true) },
                     label = "animPreview"
                 ) { step ->
-                    val labels = listOf(
-                        "Экран 1 • Документы",
-                        "Экран 2 • Избранное",
-                        "Экран 3 • Настройки"
-                    )
+                    val labels = if (isEn) {
+                        listOf("Files", "Favorites", "Settings")
+                    } else {
+                        listOf("Файлы", "Избранное", "Настройки")
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1151,7 +1180,7 @@ private fun AnimationsSubmenu(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Нажми →",
+                            text = loc("Тест →", "Tap →"),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -1161,7 +1190,7 @@ private fun AnimationsSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Стиль переходов экранов") {
+            AdaptiveSectionCard(title = loc("Переходы", "Transitions")) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     NavTransitionStyle.entries.chunked(2).forEach { pair ->
                         Row(
@@ -1170,7 +1199,7 @@ private fun AnimationsSubmenu(
                         ) {
                             pair.forEach { st ->
                                 SelectableChip(
-                                    label = st.labelRu,
+                                    label = st.label(isEn),
                                     selected = config.navTransitionStyle == st,
                                     modifier = Modifier.weight(1f),
                                     onClick = {
@@ -1186,16 +1215,21 @@ private fun AnimationsSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Скорость и физика") {
+            AdaptiveSectionCard(title = loc("Скорость и отклик", "Speed & feedback")) {
                 LabeledSliderRow(
-                    label = "Скорость анимаций",
+                    label = loc("Скорость", "Speed"),
                     valueText = "%.2fx".format(config.animationSpeed),
                     value = config.animationSpeed,
                     range = 0.5f..2.0f,
                     onValueChange = { v -> container.themeRepository.update { it.copy(animationSpeed = v) } }
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0.6f to "Плавно", 1.0f to "1.0x", 1.5f to "Быстро", 2.0f to "Турбо").forEach { (spd, lbl) ->
+                    listOf(
+                        0.6f to loc("Плавно", "Smooth"),
+                        1.0f to "1.0x",
+                        1.5f to loc("Быстро", "Fast"),
+                        2.0f to loc("Макс", "Max")
+                    ).forEach { (spd, lbl) ->
                         SelectableChip(
                             label = lbl,
                             selected = kotlin.math.abs(config.animationSpeed - spd) < 0.08f,
@@ -1206,16 +1240,14 @@ private fun AnimationsSubmenu(
                 }
 
                 ToggleSettingRow(
-                    title = "Микро-анимации и отклик иконок",
-                    subtitle = "Увеличение активных иконок и растягивание линзы при свайпе",
+                    title = loc("Микроанимации иконок", "Icon micro-animations"),
                     checked = config.microAnimations,
                     onCheckedChange = { checked ->
                         container.themeRepository.update { it.copy(microAnimations = checked) }
                     }
                 )
                 ToggleSettingRow(
-                    title = "Тактильный отклик (хаптик)",
-                    subtitle = "Виброотклик при переключении вкладок",
+                    title = loc("Виброотклик", "Haptic feedback"),
                     checked = config.lensHaptics,
                     onCheckedChange = { checked ->
                         container.themeRepository.update { it.copy(lensHaptics = checked) }
@@ -1234,6 +1266,7 @@ private fun GeometrySubmenu(
     bottomExtraPadding: Dp,
     onBack: () -> Unit
 ) {
+    val isEn = LocalIsEnglish.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1243,23 +1276,30 @@ private fun GeometrySubmenu(
     ) {
         item {
             SubmenuTopBar(
-                title = "Углы, формы и плотность",
+                title = loc("Углы и плотность", "Corners & density"),
                 onBack = onBack,
                 trailingAction = {
                     IconButton(onClick = { container.themeRepository.resetGeometryAndPanels() }) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Сбросить", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = loc("Сбросить", "Reset"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             )
         }
 
         item {
-            AdaptiveSectionCard(title = "Плашки и карточки файлов") {
+            AdaptiveSectionCard(title = loc("Карточки файлов", "File rows")) {
                 // Live interactive preview of file tiles
-                val previewItems = listOf(
-                    Triple("PDF", Color(0xFFDC2626), "Отчёт_2026.pdf"),
-                    Triple("MD", Color(0xFF475569), "Заметки.md")
-                )
+                val previewItems = if (isEn) {
+                    listOf(
+                        Triple("PDF", Color(0xFFDC2626), "Report_2026.pdf"),
+                        Triple("MD", Color(0xFF475569), "Notes.md")
+                    )
+                } else {
+                    listOf(
+                        Triple("PDF", Color(0xFFDC2626), "Отчёт_2026.pdf"),
+                        Triple("MD", Color(0xFF475569), "Заметки.md")
+                    )
+                }
                 val badgeShape = adaptiveBadgeShape(config)
                 val badgeSize = config.fileBadgeSizeDp.coerceIn(30, 58)
                 val badgeFontSp = (badgeSize * 0.24f).coerceIn(8.5f, 13.5f).sp
@@ -1311,7 +1351,8 @@ private fun GeometrySubmenu(
                                     maxLines = 1
                                 )
                                 Text(
-                                    text = if (idx == 0) "142 КБ • Стр. 1/4" else "2 КБ • Документы",
+                                    text = if (idx == 0) loc(isEn, "142 КБ • Стр. 1/4", "142 KB • p. 1/4")
+                                    else loc(isEn, "2 КБ • Документы", "2 KB • Documents"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1
@@ -1323,7 +1364,7 @@ private fun GeometrySubmenu(
 
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Форма плашек файлов",
+                    text = loc("Форма значков", "Badge shape"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1335,7 +1376,7 @@ private fun GeometrySubmenu(
                         ) {
                             rowShapes.forEach { shapeOption ->
                                 SelectableChip(
-                                    label = shapeOption.labelRu,
+                                    label = shapeOption.label(isEn),
                                     selected = config.fileBadgeShape == shapeOption,
                                     modifier = Modifier.weight(1f),
                                     onClick = {
@@ -1348,7 +1389,7 @@ private fun GeometrySubmenu(
                 }
 
                 LabeledSliderRow(
-                    label = "Размер плашек файлов",
+                    label = loc("Размер значков", "Badge size"),
                     valueText = "${config.fileBadgeSizeDp} dp",
                     value = config.fileBadgeSizeDp.toFloat(),
                     range = 30f..58f,
@@ -1356,8 +1397,7 @@ private fun GeometrySubmenu(
                 )
 
                 ToggleSettingRow(
-                    title = "Отдельные карточки для каждого файла",
-                    subtitle = "Каждый документ в своей отдельной плашке вместо единого списка",
+                    title = loc("Отдельные карточки", "Separate cards"),
                     checked = config.fileListSeparated,
                     onCheckedChange = { checked ->
                         container.themeRepository.update { it.copy(fileListSeparated = checked) }
@@ -1367,55 +1407,43 @@ private fun GeometrySubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Раздельные скругления углов") {
+            AdaptiveSectionCard(title = loc("Скругление углов", "Corner radius")) {
                 LabeledSliderRow(
-                    label = "Углы карточек и списков",
+                    label = loc("Карточки", "Cards"),
                     valueText = "${config.cornerRadiusDp} dp",
                     value = config.cornerRadiusDp.toFloat(),
                     range = 0f..32f,
                     onValueChange = { v -> container.themeRepository.update { it.copy(cornerRadiusDp = v.toInt()) } }
                 )
                 LabeledSliderRow(
-                    label = "Углы кнопок, поиска и чипов",
+                    label = loc("Кнопки и поиск", "Buttons & search"),
                     valueText = "${config.chipCornerDp} dp",
                     value = config.chipCornerDp.toFloat(),
                     range = 0f..28f,
                     onValueChange = { v -> container.themeRepository.update { it.copy(chipCornerDp = v.toInt()) } }
                 )
                 LabeledSliderRow(
-                    label = "Углы навигационной панели",
+                    label = loc("Панель навигации", "Navigation bar"),
                     valueText = "${config.barCornerDp} dp",
                     value = config.barCornerDp.toFloat(),
                     range = 0f..36f,
                     onValueChange = { v -> container.themeRepository.update { it.copy(barCornerDp = v.toInt()) } }
                 )
-                if (config.style == UiStyle.FLUENT_2) {
-                    Text(
-                        text = "В стиле Fluent 2 углы регулируются отдельно параметром «Острота углов WinUI».",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
             }
         }
 
         item {
-            AdaptiveSectionCard(title = "Плотность интерфейса") {
+            AdaptiveSectionCard(title = loc("Плотность", "Density")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     UiDensity.entries.forEach { d ->
                         SelectableChip(
-                            label = d.labelRu,
+                            label = d.label(isEn),
                             selected = config.uiDensity == d,
                             modifier = Modifier.weight(1f),
                             onClick = { container.themeRepository.update { it.copy(uiDensity = d) } }
                         )
                     }
                 }
-                Text(
-                    text = "Регулирует внутренние отступы строк и дистанцию между блоками на всех экранах.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }
@@ -1429,6 +1457,7 @@ private fun PanelsSubmenu(
     bottomExtraPadding: Dp,
     onBack: () -> Unit
 ) {
+    val isEn = LocalIsEnglish.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1438,27 +1467,27 @@ private fun PanelsSubmenu(
     ) {
         item {
             SubmenuTopBar(
-                title = "Положение панелей",
+                title = loc("Панели и навигация", "Bars & navigation"),
                 onBack = onBack,
                 trailingAction = {
                     IconButton(onClick = { container.themeRepository.resetGeometryAndPanels() }) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Сбросить", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = loc("Сбросить", "Reset"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             )
         }
 
         item {
-            AdaptiveSectionCard(title = "Навигационная панель") {
+            AdaptiveSectionCard(title = loc("Панель навигации", "Navigation bar")) {
                 Text(
-                    text = "Расположение панели",
+                    text = loc("Расположение", "Position"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     NavBarPosition.entries.forEach { pos ->
                         SelectableChip(
-                            label = pos.labelRu,
+                            label = pos.label(isEn),
                             selected = config.navBarPosition == pos,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { container.themeRepository.update { it.copy(navBarPosition = pos) } }
@@ -1468,14 +1497,14 @@ private fun PanelsSubmenu(
 
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Подписи вкладок",
+                    text = loc("Подписи вкладок", "Tab labels"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NavLabelMode.entries.forEach { lm ->
                         SelectableChip(
-                            label = lm.labelRu,
+                            label = lm.label(isEn),
                             selected = config.navLabelMode == lm,
                             modifier = Modifier.weight(1f),
                             onClick = { container.themeRepository.update { it.copy(navLabelMode = lm) } }
@@ -1484,7 +1513,7 @@ private fun PanelsSubmenu(
                 }
 
                 LabeledSliderRow(
-                    label = "Высота навигационной панели",
+                    label = loc("Высота панели", "Bar height"),
                     valueText = "${config.navBarHeightDp} dp",
                     value = config.navBarHeightDp.toFloat(),
                     range = 52f..74f,
@@ -1494,7 +1523,7 @@ private fun PanelsSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Кнопка добавления (+ FAB)") {
+            AdaptiveSectionCard(title = loc("Кнопка добавления", "Add button")) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FabPosition.entries.chunked(2).forEach { pair ->
                         Row(
@@ -1503,7 +1532,7 @@ private fun PanelsSubmenu(
                         ) {
                             pair.forEach { fp ->
                                 SelectableChip(
-                                    label = fp.labelRu,
+                                    label = fp.label(isEn),
                                     selected = config.fabPosition == fp,
                                     modifier = Modifier.weight(1f),
                                     onClick = { container.themeRepository.update { it.copy(fabPosition = fp) } }
@@ -1516,18 +1545,17 @@ private fun PanelsSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Панели во вьювере документа") {
+            AdaptiveSectionCard(title = loc("Панели чтения", "Reader bars")) {
                 ToggleSettingRow(
-                    title = "Режим одной руки (все кнопки снизу)",
-                    subtitle = "Убирает верхнюю плашку при чтении и переносит кнопку «Назад» в нижнюю панель",
+                    title = loc("Режим одной руки", "One-hand mode"),
+                    subtitle = loc("Перенести «Назад» в нижнюю панель", "Move Back button to bottom bar"),
                     checked = config.viewerOneHandMode,
                     onCheckedChange = { checked ->
                         container.themeRepository.update { it.copy(viewerOneHandMode = checked) }
                     }
                 )
                 ToggleSettingRow(
-                    title = "Открывать документ сразу без панелей",
-                    subtitle = "Иммерсивный старт — тап по экрану показывает/скрывает панели",
+                    title = loc("Полный экран при открытии", "Open in full screen"),
                     checked = config.viewerStartImmersive,
                     onCheckedChange = { checked ->
                         container.themeRepository.update { it.copy(viewerStartImmersive = checked) }
@@ -1543,6 +1571,7 @@ private fun PresetCard(
     preset: AppStylePreset,
     onClick: () -> Unit
 ) {
+    val isEn = LocalIsEnglish.current
     val bg = Color(preset.previewBg)
     val accent = Color(preset.previewAccent)
     val isLightPreset = preset == AppStylePreset.WARM_PAPER
@@ -1584,14 +1613,14 @@ private fun PresetCard(
         }
         Spacer(Modifier.height(2.dp))
         Text(
-            text = preset.titleRu,
+            text = preset.title(isEn),
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = fg,
             maxLines = 1
         )
         Text(
-            text = preset.subtitleRu,
+            text = preset.subtitle(isEn),
             fontSize = 11.sp,
             lineHeight = 14.sp,
             color = fg.copy(alpha = 0.68f),
@@ -1610,6 +1639,7 @@ private fun LiquidGlassSubmenu(
     onBack: () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
+    val isEn = LocalIsEnglish.current
     val previewBackdrop = rememberGlassBackdrop()
 
     LazyColumn(
@@ -1621,11 +1651,11 @@ private fun LiquidGlassSubmenu(
     ) {
         item {
             SubmenuTopBar(
-                title = "Настройки Liquid Glass",
+                title = "Liquid Glass",
                 onBack = onBack,
                 trailingAction = {
                     IconButton(onClick = { container.themeRepository.resetLiquidGlassDefaults() }) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Сбросить", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = loc("Сбросить", "Reset"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             )
@@ -1686,9 +1716,9 @@ private fun LiquidGlassSubmenu(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             text = if (config.style == UiStyle.LIQUID_GLASS) {
-                                "Живое превью Liquid Glass"
+                                "Liquid Glass"
                             } else {
-                                "Нажмите, чтобы включить Liquid Glass"
+                                loc("Включить Liquid Glass", "Enable Liquid Glass")
                             },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
@@ -1706,16 +1736,16 @@ private fun LiquidGlassSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Перетаскиватель (линза нижней панели)") {
+            AdaptiveSectionCard(title = loc("Линза панели", "Bar lens")) {
                 Text(
-                    text = "Стиль линзы",
+                    text = loc("Стиль", "Style"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LensStyle.entries.forEach { ls ->
                         SelectableChip(
-                            label = ls.labelRu,
+                            label = ls.label(isEn),
                             selected = config.lensStyle == ls,
                             modifier = Modifier.weight(1f),
                             onClick = { container.themeRepository.update { it.copy(lensStyle = ls) } }
@@ -1723,28 +1753,28 @@ private fun LiquidGlassSubmenu(
                     }
                 }
                 LabeledSliderRow(
-                    label = "Прозрачность и яркость линзы",
+                    label = loc("Яркость линзы", "Lens opacity"),
                     valueText = "${(config.lensOpacity * 100).toInt()}%",
                     value = config.lensOpacity,
                     range = 0.2f..1.0f,
                     onValueChange = { v -> container.themeRepository.update { it.copy(lensOpacity = v) } }
                 )
                 LabeledSliderRow(
-                    label = "Увеличение при перетаскивании",
+                    label = loc("Увеличение при свайпе", "Drag zoom"),
                     valueText = "%.2fx".format(config.lensDragScale),
                     value = config.lensDragScale,
                     range = 1.0f..1.42f,
                     onValueChange = { v -> container.themeRepository.update { it.copy(lensDragScale = v) } }
                 )
                 Text(
-                    text = "Физика пружины",
+                    text = loc("Пружина", "Spring"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LensSpring.entries.forEach { sp ->
                         SelectableChip(
-                            label = sp.labelRu,
+                            label = sp.label(isEn),
                             selected = config.lensSpring == sp,
                             modifier = Modifier.weight(1f),
                             onClick = { container.themeRepository.update { it.copy(lensSpring = sp) } }
@@ -1755,11 +1785,11 @@ private fun LiquidGlassSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Фон приложения") {
+            AdaptiveSectionCard(title = loc("Фон", "Background")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassBackgroundStyle.entries.forEach { bgStyle ->
                         SelectableChip(
-                            label = bgStyle.labelRu,
+                            label = bgStyle.label(isEn),
                             selected = config.glassBackgroundStyle == bgStyle,
                             modifier = Modifier.weight(1f),
                             onClick = { container.themeRepository.update { it.copy(glassBackgroundStyle = bgStyle) } }
@@ -1770,16 +1800,16 @@ private fun LiquidGlassSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Размытие и тонировка") {
+            AdaptiveSectionCard(title = loc("Размытие и тонировка", "Blur & tint")) {
                 LabeledSliderRow(
-                    label = "Радиус размытия (Blur)",
+                    label = loc("Размытие", "Blur"),
                     valueText = "${config.glassBlurRadiusDp.toInt()} dp",
                     value = config.glassBlurRadiusDp,
                     range = 0f..36f,
                     onValueChange = { v -> container.themeRepository.update { it.copy(glassBlurRadiusDp = v) } }
                 )
                 LabeledSliderRow(
-                    label = "Плотность тонировки (Tint)",
+                    label = loc("Тонировка", "Tint"),
                     valueText = "${(config.glassTintAlpha * 100).toInt()}%",
                     value = config.glassTintAlpha,
                     range = 0.06f..0.72f,
@@ -1799,30 +1829,30 @@ private fun LiquidGlassSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Оптика и блик (AGSL)") {
+            AdaptiveSectionCard(title = loc("Оптика и блик", "Optics & sheen")) {
                 LabeledSliderRow(
-                    label = "Сила преломления линзы",
+                    label = loc("Преломление", "Refraction"),
                     valueText = "${config.glassRefractionDp.toInt()} dp",
                     value = config.glassRefractionDp,
                     range = 0f..24f,
                     onValueChange = { v -> container.themeRepository.update { it.copy(glassRefractionDp = v) } }
                 )
                 LabeledSliderRow(
-                    label = "Хроматическая аберрация",
+                    label = loc("Дисперсия", "Dispersion"),
                     valueText = "%.1f dp".format(config.glassChromaticAberrationDp),
                     value = config.glassChromaticAberrationDp,
                     range = 0f..5f,
                     onValueChange = { v -> container.themeRepository.update { it.copy(glassChromaticAberrationDp = v) } }
                 )
                 LabeledSliderRow(
-                    label = "Яркость канта и блика",
+                    label = loc("Яркость блика", "Rim sheen"),
                     valueText = "${(config.glassRimStrength * 100).toInt()}%",
                     value = config.glassRimStrength,
                     range = 0f..1.4f,
                     onValueChange = { v -> container.themeRepository.update { it.copy(glassRimStrength = v) } }
                 )
                 LabeledSliderRow(
-                    label = "Насыщенность сквозь стекло",
+                    label = loc("Насыщенность", "Saturation"),
                     valueText = "${(config.glassSaturation * 100).toInt()}%",
                     value = config.glassSaturation,
                     range = 0.8f..1.6f,
@@ -1841,6 +1871,7 @@ private fun Material3Submenu(
     bottomExtraPadding: Dp,
     onBack: () -> Unit
 ) {
+    val isEn = LocalIsEnglish.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1850,11 +1881,11 @@ private fun Material3Submenu(
     ) {
         item {
             SubmenuTopBar(
-                title = "Настройки Material 3",
+                title = "Material 3",
                 onBack = onBack,
                 trailingAction = {
                     IconButton(onClick = { container.themeRepository.resetM3Defaults() }) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Сбросить", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = loc("Сбросить", "Reset"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             )
@@ -1866,18 +1897,13 @@ private fun Material3Submenu(
                     onClick = { container.themeRepository.update { it.copy(style = UiStyle.MATERIAL_3_EXPRESSIVE) } },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Активировать стиль Material 3 Expressive")
+                    Text(loc("Включить Material 3", "Enable Material 3"))
                 }
             }
         }
 
         item {
-            AdaptiveSectionCard(title = "Фирменные фигуры Material 3 Expressive") {
-                Text(
-                    text = "Применяются к иконкам документов, разделам настроек и кнопке +.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            AdaptiveSectionCard(title = loc("Фигуры", "Shapes")) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     M3ExpressiveShape.entries.chunked(3).forEach { row ->
                         Row(
@@ -1920,7 +1946,7 @@ private fun Material3Submenu(
                                         )
                                     }
                                     Text(
-                                        text = m3Shape.labelRu,
+                                        text = m3Shape.label(isEn),
                                         fontSize = 12.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                         color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
@@ -1936,25 +1962,23 @@ private fun Material3Submenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Выразительность и слои") {
+            AdaptiveSectionCard(title = loc("Слои и контраст", "Surfaces & contrast")) {
                 ToggleSettingRow(
-                    title = "Сегментированные списки (Android 16)",
-                    subtitle = "Связанные карточки со скруглением по краям группы и плотными стыками 4 dp",
+                    title = loc("Сегментированные списки", "Segmented lists"),
                     checked = config.m3SegmentedGroups,
                     onCheckedChange = { checked ->
                         container.themeRepository.update { it.copy(m3SegmentedGroups = checked) }
                     }
                 )
                 ToggleSettingRow(
-                    title = "Фигурная кнопка + (Expressive FAB)",
-                    subtitle = "Использовать выбранную фигуру Material 3 для кнопки добавления",
+                    title = loc("Фигурная кнопка добавления", "Shaped add button"),
                     checked = config.m3ExpressiveFab,
                     onCheckedChange = { checked ->
                         container.themeRepository.update { it.copy(m3ExpressiveFab = checked) }
                     }
                 )
                 LabeledSliderRow(
-                    label = "Тональный контраст поверхностей",
+                    label = loc("Контраст поверхностей", "Surface contrast"),
                     valueText = "${(config.m3TonalContrast * 100).toInt()}%",
                     value = config.m3TonalContrast,
                     range = 0.2f..1.0f,
@@ -1974,6 +1998,7 @@ private fun FluentSubmenu(
     onBack: () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
+    val isEn = LocalIsEnglish.current
     val previewBackdrop = rememberGlassBackdrop()
 
     LazyColumn(
@@ -1985,11 +2010,11 @@ private fun FluentSubmenu(
     ) {
         item {
             SubmenuTopBar(
-                title = "Настройки Fluent 2",
+                title = "Fluent 2",
                 onBack = onBack,
                 trailingAction = {
                     IconButton(onClick = { container.themeRepository.resetFluentDefaults() }) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Сбросить", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = loc("Сбросить", "Reset"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             )
@@ -2001,7 +2026,7 @@ private fun FluentSubmenu(
                     onClick = { container.themeRepository.update { it.copy(style = UiStyle.FLUENT_2) } },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Активировать стиль Fluent 2 (Windows 11)")
+                    Text(loc("Включить Fluent 2", "Enable Fluent 2"))
                 }
             }
         }
@@ -2051,7 +2076,7 @@ private fun FluentSubmenu(
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         Text(
-                            text = "Windows 11 ${config.fluentMaterial.labelRu} • ${config.fluentCornerDp} dp",
+                            text = "${config.fluentMaterial.label(isEn)} • ${config.fluentCornerDp} dp",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.align(Alignment.Center)
@@ -2073,11 +2098,11 @@ private fun FluentSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Материал поверхности") {
+            AdaptiveSectionCard(title = loc("Материал", "Material")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FluentMaterial.entries.forEach { mat ->
                         SelectableChip(
-                            label = mat.labelRu,
+                            label = mat.label(isEn),
                             selected = config.fluentMaterial == mat,
                             modifier = Modifier.weight(1f),
                             onClick = { container.themeRepository.update { it.copy(fluentMaterial = mat) } }
@@ -2086,7 +2111,7 @@ private fun FluentSubmenu(
                 }
                 if (config.fluentMaterial == FluentMaterial.ACRYLIC) {
                     LabeledSliderRow(
-                        label = "Интенсивность микрошума (Acrylic)",
+                        label = loc("Зернистость", "Noise texture"),
                         valueText = "${(config.fluentNoiseIntensity * 100).toInt()}%",
                         value = config.fluentNoiseIntensity,
                         range = 0f..1.0f,
@@ -2097,17 +2122,16 @@ private fun FluentSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Геометрия WinUI 3") {
+            AdaptiveSectionCard(title = loc("Геометрия", "Geometry")) {
                 LabeledSliderRow(
-                    label = "Острота углов",
+                    label = loc("Скругление углов", "Corner radius"),
                     valueText = "${config.fluentCornerDp} dp",
                     value = config.fluentCornerDp.toFloat(),
                     range = 4f..14f,
                     onValueChange = { v -> container.themeRepository.update { it.copy(fluentCornerDp = v.toInt()) } }
                 )
                 ToggleSettingRow(
-                    title = "Акцентная полоска активной вкладки",
-                    subtitle = "Фирменный тонкий 3 dp индикатор Windows 11 в нижней панели",
+                    title = loc("Индикатор активной вкладки", "Active tab bar indicator"),
                     checked = config.fluentAccentBar,
                     onCheckedChange = { checked ->
                         container.themeRepository.update { it.copy(fluentAccentBar = checked) }
@@ -2126,6 +2150,7 @@ private fun DocumentDefaultsSubmenu(
     bottomExtraPadding: Dp,
     onBack: () -> Unit
 ) {
+    val isEn = LocalIsEnglish.current
     val previewBg = when (config.pageMode) {
         PageReadingMode.ORIGINAL -> Color.White
         PageReadingMode.SMART_DARK -> Color(0xFF16181D)
@@ -2146,11 +2171,11 @@ private fun DocumentDefaultsSubmenu(
     ) {
         item {
             SubmenuTopBar(
-                title = "Документы по умолчанию",
+                title = loc("Чтение", "Reading"),
                 onBack = onBack,
                 trailingAction = {
                     IconButton(onClick = { container.themeRepository.resetDocumentDefaults() }) {
-                        Icon(Icons.Rounded.RestartAlt, contentDescription = "Сбросить", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Rounded.RestartAlt, contentDescription = loc("Сбросить", "Reset"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             )
@@ -2175,14 +2200,18 @@ private fun DocumentDefaultsSubmenu(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Пример документа",
+                        text = loc("Пример страницы", "Sample page"),
                         color = previewTextColor,
                         fontFamily = previewFontFamily,
                         fontSize = (config.defaultDocFontSizeSp + 3).sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Эти настройки применяются по умолчанию при чтении, создании и редактировании документов. Шрифт: ${config.activeDocFontLabel()}.",
+                        text = loc(
+                            isEn,
+                            "Шрифт: ${config.activeDocFontLabel(false)} • ${config.defaultDocFontSizeSp} sp.",
+                            "Font: ${config.activeDocFontLabel(true)} • ${config.defaultDocFontSizeSp} sp."
+                        ),
                         color = previewTextColor.copy(alpha = 0.90f),
                         fontFamily = previewFontFamily,
                         fontSize = config.defaultDocFontSizeSp.sp,
@@ -2193,11 +2222,11 @@ private fun DocumentDefaultsSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = stringResource(R.string.page_mode_section)) {
+            AdaptiveSectionCard(title = loc("Режим страницы", "Page mode")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PageReadingMode.entries.forEach { pm ->
                         SelectableChip(
-                            label = pm.labelRu,
+                            label = pm.label(isEn),
                             selected = config.pageMode == pm,
                             modifier = Modifier.weight(1f),
                             onClick = { container.themeRepository.update { it.copy(pageMode = pm) } }
@@ -2219,12 +2248,12 @@ private fun DocumentDefaultsSubmenu(
                         it.copy(docCustomFontFile = fileName, appCustomFontFile = fileName)
                     }
                 },
-                alsoApplyLabel = "Везде (документы + UI)"
+                alsoApplyLabel = loc("Везде", "Everywhere")
             )
         }
 
         item {
-            AdaptiveSectionCard(title = "Встроенные шрифты документа") {
+            AdaptiveSectionCard(title = loc("Шрифты", "Fonts")) {
                 val chipRadius = adaptiveChipCornerDp(config)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     DocumentFont.entries.chunked(2).forEach { pair ->
@@ -2251,7 +2280,7 @@ private fun DocumentDefaultsSubmenu(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = font.labelRu,
+                                        text = font.label(isEn),
                                         fontFamily = font.toFontFamily(),
                                         fontSize = 13.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
@@ -2270,14 +2299,14 @@ private fun DocumentDefaultsSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Размер и интервалы") {
+            AdaptiveSectionCard(title = loc("Размер и отступы", "Size & spacing")) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Размер шрифта: ${config.defaultDocFontSizeSp} sp",
+                        text = loc(isEn, "Размер шрифта: ${config.defaultDocFontSizeSp} sp", "Font size: ${config.defaultDocFontSizeSp} sp"),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -2312,14 +2341,14 @@ private fun DocumentDefaultsSubmenu(
                     valueRange = 12f..28f
                 )
                 LabeledSliderRow(
-                    label = "Межстрочный интервал",
+                    label = loc("Межстрочный интервал", "Line spacing"),
                     valueText = "%.2fx".format(config.defaultDocLineHeight),
                     value = config.defaultDocLineHeight,
                     range = 1.15f..2.0f,
                     onValueChange = { v -> container.themeRepository.update { it.copy(defaultDocLineHeight = v) } }
                 )
                 LabeledSliderRow(
-                    label = "Отступы страницы",
+                    label = loc("Поля страницы", "Page margins"),
                     valueText = "${config.defaultDocMarginDp} dp",
                     value = config.defaultDocMarginDp.toFloat(),
                     range = 8f..28f,
@@ -2329,13 +2358,20 @@ private fun DocumentDefaultsSubmenu(
         }
 
         item {
-            AdaptiveSectionCard(title = "Файлы кода и разметки") {
+            AdaptiveSectionCard(title = loc("Код и текст", "Code & text")) {
                 ToggleSettingRow(
-                    title = "Моноширинный для кода",
-                    subtitle = "Использовать Monospace в .json, .xml и исходниках независимо от основного шрифта",
+                    title = loc("Моноширинный для кода", "Monospace for code"),
                     checked = config.codeUseMonospace,
                     onCheckedChange = { checked ->
                         container.themeRepository.update { it.copy(codeUseMonospace = checked) }
+                    }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                ToggleSettingRow(
+                    title = loc("Перенос строк", "Wrap long lines"),
+                    checked = config.codeWrapLines,
+                    onCheckedChange = { checked ->
+                        container.themeRepository.update { it.copy(codeWrapLines = checked) }
                     }
                 )
             }
@@ -2351,6 +2387,7 @@ private fun StorageSubmenu(
     bottomExtraPadding: Dp,
     onBack: () -> Unit
 ) {
+    val isEn = LocalIsEnglish.current
     val scope = rememberCoroutineScope()
     val recents by container.fileRepository.recents.collectAsState()
     val scanned by container.fileRepository.scannedFiles.collectAsState()
@@ -2364,22 +2401,30 @@ private fun StorageSubmenu(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp + topExtraPadding, bottom = bottomExtraPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { SubmenuTopBar(title = "Хранилище и сканер", onBack = onBack) }
+        item { SubmenuTopBar(title = loc("Хранилище", "Storage"), onBack = onBack) }
 
         item {
-            AdaptiveSectionCard(title = stringResource(R.string.storage_section)) {
+            AdaptiveSectionCard(title = loc("Сканер файлов", "File scanner")) {
                 Text(
                     text = if (hasAllFiles) {
-                        "Доступ ко всем файлам выдан. Авто-сканер индексирует документы на устройстве."
+                        loc(
+                            isEn,
+                            "Доступ ко всем файлам выдан.",
+                            "All files access is granted."
+                        )
                     } else {
-                        "Приложение работает через SAF. Можно выдать доступ ко всем файлам для автоматического поиска документов."
+                        loc(
+                            isEn,
+                            "Выдайте доступ для автоматического поиска документов.",
+                            "Grant access to scan documents automatically."
+                        )
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (!hasAllFiles) {
                     Button(onClick = onRequestScannerAccess, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.grant_all_files))
+                        Text(loc("Включить автосканер", "Enable auto-scanner"))
                     }
                 } else {
                     FilledTonalButton(
@@ -2388,17 +2433,17 @@ private fun StorageSubmenu(
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.rescan_now))
+                        Text(loc("Пересканировать", "Rescan now"))
                     }
                 }
             }
         }
 
         item {
-            AdaptiveSectionCard(title = "Статистика индекса") {
-                StatLine("Недавние документы", "${recents.size}")
-                StatLine("Найдено авто-сканером", "${scanned.size}")
-                StatLine("Закреплённые папки SAF", "${pinned.size}")
+            AdaptiveSectionCard(title = loc("Статистика", "Summary")) {
+                StatLine(loc("Недавние", "Recent"), "${recents.size}")
+                StatLine(loc("Найдено сканером", "Scanned"), "${scanned.size}")
+                StatLine(loc("Закреплённые папки", "Pinned folders"), "${pinned.size}")
             }
         }
     }
@@ -2412,6 +2457,7 @@ private fun AboutSubmenu(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val isEn = LocalIsEnglish.current
     val scope = rememberCoroutineScope()
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var checkingUpdate by remember { mutableStateOf(false) }
@@ -2421,13 +2467,13 @@ private fun AboutSubmenu(
     pendingUpdate?.let { update ->
         val cfg = LocalThemeConfig.current
         AdaptiveDialog(
-            title = "Доступно обновление ${update.tagName}",
-            subtitle = "Текущая версия: ${BuildConfig.VERSION_NAME}",
+            title = loc(isEn, "Доступно обновление ${update.tagName}", "Update available ${update.tagName}"),
+            subtitle = loc(isEn, "Текущая версия: ${BuildConfig.VERSION_NAME}", "Current version: ${BuildConfig.VERSION_NAME}"),
             icon = Icons.Rounded.SystemUpdate,
             onDismissRequest = { pendingUpdate = null },
             actions = {
                 TextButton(onClick = { pendingUpdate = null }) {
-                    Text("Позже")
+                    Text(loc("Позже", "Later"))
                 }
                 Button(
                     shape = RoundedCornerShape(adaptiveChipCornerDp(cfg)),
@@ -2436,17 +2482,19 @@ private fun AboutSubmenu(
                         runCatching {
                             context.startActivity(Intent(Intent.ACTION_VIEW, update.htmlUrl.toUri()))
                         }.onFailure {
-                            updateStatus = "Не удалось открыть браузер"
+                            updateStatus = loc(isEn, "Не удалось открыть браузер", "Unable to open browser")
                         }
                     }
                 ) {
-                    Text("Открыть GitHub")
+                    Text(loc("Открыть GitHub", "Open GitHub"))
                 }
             }
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = update.notes.ifBlank { "Описание изменений доступно на странице релиза GitHub." },
+                    text = update.notes.ifBlank {
+                        loc(isEn, "Подробности на странице релиза.", "See release notes on GitHub.")
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -2464,7 +2512,7 @@ private fun AboutSubmenu(
     if (showLicenses) {
         val cfg = LocalThemeConfig.current
         AdaptiveDialog(
-            title = stringResource(R.string.licenses_title),
+            title = loc("Лицензии", "Licenses"),
             subtitle = "GlassDocs ${BuildConfig.VERSION_NAME}",
             icon = Icons.Rounded.Info,
             onDismissRequest = { showLicenses = false },
@@ -2473,12 +2521,12 @@ private fun AboutSubmenu(
                     shape = RoundedCornerShape(adaptiveChipCornerDp(cfg)),
                     onClick = { showLicenses = false }
                 ) {
-                    Text("Закрыть")
+                    Text(loc("Закрыть", "Close"))
                 }
             }
         ) {
             Text(
-                text = "• Kyant0/AndroidLiquidGlass (Backdrop) — Apache License 2.0\n" +
+                text = "• Kyant0/AndroidLiquidGlass — Apache License 2.0\n" +
                     "• LibreOfficeKit 26.2 — Mozilla Public License 2.0 (MPL-2.0)\n" +
                     "• PDFium (legere/pdfiumandroid) — BSD-3-Clause / Apache License 2.0\n" +
                     "• PDFBox-Android — Apache License 2.0\n" +
@@ -2497,17 +2545,17 @@ private fun AboutSubmenu(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp + topExtraPadding, bottom = bottomExtraPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { SubmenuTopBar(title = "О приложении", onBack = onBack) }
+        item { SubmenuTopBar(title = loc("О приложении", "About"), onBack = onBack) }
 
         item {
             AdaptiveSectionCard(title = "GlassDocs") {
-                StatLine("Версия", BuildConfig.VERSION_NAME)
-                StatLine("Режим работы", "100% офлайн, без телеметрии")
+                StatLine(loc("Версия", "Version"), BuildConfig.VERSION_NAME)
+                StatLine(loc("Режим", "Mode"), loc("Офлайн", "Offline"))
             }
         }
 
         item {
-            AdaptiveSectionCard(title = stringResource(R.string.updates_section)) {
+            AdaptiveSectionCard(title = loc("Обновления", "Updates")) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(
                         onClick = {
@@ -2516,13 +2564,13 @@ private fun AboutSubmenu(
                                 scope.launch {
                                     when (val res = container.updateChecker.checkLatestRelease()) {
                                         is UpdateCheckResult.UpToDate ->
-                                            updateStatus = "Актуальная версия (${res.current})"
+                                            updateStatus = loc(isEn, "Актуальная версия (${res.current})", "Up to date (${res.current})")
                                         is UpdateCheckResult.UpdateAvailable -> {
-                                            updateStatus = "Доступна ${res.tagName}"
+                                            updateStatus = loc(isEn, "Доступна ${res.tagName}", "Available: ${res.tagName}")
                                             pendingUpdate = res
                                         }
                                         is UpdateCheckResult.Failed ->
-                                            updateStatus = "Ошибка: ${res.reason}"
+                                            updateStatus = loc(isEn, "Ошибка: ${res.reason}", "Error: ${res.reason}")
                                     }
                                     checkingUpdate = false
                                 }
@@ -2532,10 +2580,10 @@ private fun AboutSubmenu(
                     ) {
                         Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.check_updates), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(loc("Проверить", "Check updates"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(onClick = { showLicenses = true }) {
-                        Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Info, contentDescription = loc("Лицензии", "Licenses"), modifier = Modifier.size(18.dp))
                     }
                 }
                 updateStatus?.let { msg ->
@@ -2568,6 +2616,7 @@ private fun SubmenuTopBar(
     trailingAction: (@Composable () -> Unit)? = null
 ) {
     val config = LocalThemeConfig.current
+    val backLabel = loc("Назад", "Back")
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2586,7 +2635,7 @@ private fun SubmenuTopBar(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Назад",
+                            contentDescription = backLabel,
                             tint = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.size(20.dp)
                         )
@@ -2605,7 +2654,7 @@ private fun SubmenuTopBar(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Назад",
+                        contentDescription = backLabel,
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.size(20.dp)
                     )
@@ -2623,7 +2672,7 @@ private fun SubmenuTopBar(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Назад",
+                            contentDescription = backLabel,
                             tint = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.size(19.dp)
                         )
@@ -2635,7 +2684,7 @@ private fun SubmenuTopBar(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Назад",
+                        contentDescription = backLabel,
                         tint = MaterialTheme.colorScheme.onBackground
                     )
                 }
@@ -2657,7 +2706,7 @@ private fun SubmenuTopBar(
 @Composable
 private fun ToggleSettingRow(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
@@ -2673,11 +2722,13 @@ private fun ToggleSettingRow(
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         AdaptiveSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
@@ -2800,6 +2851,7 @@ private fun AccentColorPickerCard(
 ) {
     val context = LocalContext.current
     val isDark = LocalIsDarkTheme.current
+    val isEn = LocalIsEnglish.current
     val scope = rememberCoroutineScope()
     var systemPaletteActive by remember { mutableStateOf(false) }
     var systemWallpaperSwatches by remember { mutableStateOf<List<Long>>(emptyList()) }
@@ -2831,9 +2883,9 @@ private fun AccentColorPickerCard(
                             extractedWallpaperSwatches = extracted
                         )
                     }
-                    paletteHint = "Извлечено цветов из картинки: ${extracted.size}"
+                    paletteHint = loc(isEn, "Извлечено цветов: ${extracted.size}", "Extracted ${extracted.size} colors")
                 } else {
-                    paletteHint = "Не удалось извлечь цвета из изображения"
+                    paletteHint = loc(isEn, "Не удалось извлечь цвета", "Failed to extract colors")
                 }
             }
         }
@@ -2877,7 +2929,7 @@ private fun AccentColorPickerCard(
         }
     }
 
-    AdaptiveSectionCard(title = stringResource(R.string.accent_section)) {
+    AdaptiveSectionCard(title = loc("Акцентный цвет", "Accent color")) {
         // Wallpaper Auto + Pick Wallpaper/Photo for Palette
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2908,7 +2960,7 @@ private fun AccentColorPickerCard(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Из обоев",
+                    text = loc("Из обоев", "Wallpaper"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isDynamic) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
@@ -2934,7 +2986,7 @@ private fun AccentColorPickerCard(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "Из фото/обоев",
+                    text = loc("Из фото", "From image"),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -2951,7 +3003,7 @@ private fun AccentColorPickerCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Цвета обоев:",
+                    text = loc("Палитра:", "Palette:"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -2977,7 +3029,11 @@ private fun AccentColorPickerCard(
             }
         } else if (config.accent == AccentPreset.DYNAMIC && !systemPaletteActive) {
             Text(
-                text = "На Samsung с живыми обоями и выключенной «Цветовой палитрой» One UI система отдаёт стандартный синий. Включи «Цветовую палитру» в настройках обоев или нажми «Из фото/обоев», чтобы вытянуть палитру прямо с картинки.",
+                text = loc(
+                    isEn,
+                    "Включите цветовую палитру в настройках обоев или выберите картинку через «Из фото».",
+                    "Enable system Color Palette in wallpaper settings or pick colors with \"From image\"."
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -3046,7 +3102,7 @@ private fun AccentColorPickerCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Свой цвет (HSV / HEX)",
+                    text = loc("Свой цвет", "Custom color"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isCustom) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
@@ -3083,21 +3139,21 @@ private fun AccentColorPickerCard(
                     )
             )
             LabeledSliderRow(
-                label = "Оттенок (Hue)",
+                label = loc("Оттенок", "Hue"),
                 valueText = "${hue.toInt()}°",
                 value = hue,
                 range = 0f..360f,
                 onValueChange = { applyHsv(it, sat, brightness) }
             )
             LabeledSliderRow(
-                label = "Насыщенность",
+                label = loc("Насыщенность", "Saturation"),
                 valueText = "${(sat * 100).toInt()}%",
                 value = sat,
                 range = 0f..1f,
                 onValueChange = { applyHsv(hue, it, brightness) }
             )
             LabeledSliderRow(
-                label = "Яркость",
+                label = loc("Яркость", "Brightness"),
                 valueText = "${(brightness * 100).toInt()}%",
                 value = brightness,
                 range = 0.25f..1f,
@@ -3160,6 +3216,7 @@ private fun CustomFontsSection(
     alsoApplyLabel: String
 ) {
     val config = LocalThemeConfig.current
+    val isEn = LocalIsEnglish.current
     val scope = rememberCoroutineScope()
     val importedFonts by container.customFontManager.fonts.collectAsState()
     val fontLoadVersion by container.customFontManager.fontLoadVersion.collectAsState()
@@ -3174,28 +3231,22 @@ private fun CustomFontsSection(
                 val res = container.customFontManager.importFont(uri)
                 res.onSuccess { entry ->
                     onSelectCustom(entry.fileName)
-                    statusMessage = "Шрифт «${entry.displayName}» загружен и применён"
+                    statusMessage = loc(isEn, "Применён: ${entry.displayName}", "Applied: ${entry.displayName}")
                 }.onFailure { err ->
-                    statusMessage = err.message ?: "Не удалось загрузить шрифт"
+                    statusMessage = err.message ?: loc(isEn, "Не удалось загрузить шрифт", "Failed to load font")
                 }
             }
         }
     }
 
-    AdaptiveSectionCard(title = "Собственные шрифты (.ttf / .otf)") {
-        Text(
-            text = "Загруженные шрифты сохраняются внутри приложения и доступны сразу для всего интерфейса, чтения, создания и редактирования файлов.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
+    AdaptiveSectionCard(title = loc("Свои шрифты", "Custom fonts")) {
         FilledTonalButton(
             onClick = { fontPickerLauncher.launch(arrayOf("*/*")) },
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Загрузить шрифт (.ttf / .otf)")
+            Text(loc("Загрузить (.ttf / .otf)", "Import (.ttf / .otf)"))
         }
 
         statusMessage?.let { msg ->
@@ -3238,7 +3289,7 @@ private fun CustomFontsSection(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Aa Бб Вв 123 — ${entry.fileName}",
+                                text = "Aa Bb 123 — ${entry.fileName}",
                                 fontFamily = family,
                                 fontSize = 12.sp,
                                 color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
@@ -3251,11 +3302,11 @@ private fun CustomFontsSection(
                             TextButton(
                                 onClick = {
                                     onAlsoApplyOther(entry.fileName)
-                                    statusMessage = "Применено: $alsoApplyLabel"
+                                    statusMessage = loc(isEn, "Применено: $alsoApplyLabel", "Applied: $alsoApplyLabel")
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                             ) {
-                                Text("Везде", fontSize = 12.sp)
+                                Text(loc("Везде", "All"), fontSize = 12.sp)
                             }
                         }
                         IconButton(
@@ -3267,12 +3318,12 @@ private fun CustomFontsSection(
                                         docCustomFontFile = if (cur.docCustomFontFile == entry.fileName) null else cur.docCustomFontFile
                                     )
                                 }
-                                statusMessage = "Шрифт удалён"
+                                statusMessage = loc(isEn, "Шрифт удалён", "Font removed")
                             }
                         ) {
                             Icon(
                                 Icons.Rounded.DeleteOutline,
-                                contentDescription = "Удалить",
+                                contentDescription = loc("Удалить", "Delete"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(19.dp)
                             )

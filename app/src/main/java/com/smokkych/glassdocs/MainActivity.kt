@@ -12,11 +12,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.smokkych.glassdocs.core.files.CoreLocale
 import com.smokkych.glassdocs.core.files.DocumentItem
 import com.smokkych.glassdocs.core.files.FileSafetyUtils
 import com.smokkych.glassdocs.core.ui.GlassDocsTheme
 import com.smokkych.glassdocs.core.ui.LocalIsDarkTheme
+import com.smokkych.glassdocs.engine.pdf.PdfInkStroke
 import com.smokkych.glassdocs.ui.GlassDocsRoot
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +32,8 @@ data class ViewerRetainedState(
     val largeTextChunkIndex: Int = 0,
     val currentPdfPage: Int = 0,
     val pdfPassword: String? = null,
+    val pdfPendingInkPage: Int? = null,
+    val pdfPendingInkStrokes: List<PdfInkStroke> = emptyList(),
     val officeActivePart: Int = 0,
     val officeVisibleIndex: Int = 0,
     val officePassword: String? = null
@@ -50,6 +55,9 @@ class MainNavViewModel : ViewModel() {
 
     @Volatile
     var retainedViewerState: ViewerRetainedState? = null
+
+    @Volatile
+    var pendingRotationBackupJob: Job? = null
 
     fun selectTab(index: Int) {
         _selectedTab.value = index
@@ -82,7 +90,7 @@ class MainNavViewModel : ViewModel() {
 class MainActivity : ComponentActivity() {
 
     private val incomingUriFlow = MutableStateFlow<Uri?>(null)
-    private val blockedUriWarningFlow = MutableStateFlow<String?>(null)
+    private val blockedUriWarningFlow = MutableStateFlow(false)
     private lateinit var navViewModel: MainNavViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -99,6 +107,10 @@ class MainActivity : ComponentActivity() {
             val themeConfig by container.themeRepository.config.collectAsState()
             val incomingUri by incomingUriFlow.collectAsState()
             val blockedUriWarning by blockedUriWarningFlow.collectAsState()
+
+            LaunchedEffect(themeConfig.appLanguage) {
+                CoreLocale.isEnglish = themeConfig.appLanguage.isEnglish()
+            }
 
             GlassDocsTheme(
                 config = themeConfig,
@@ -132,7 +144,7 @@ class MainActivity : ComponentActivity() {
                     incomingUri = incomingUri,
                     blockedUriWarning = blockedUriWarning,
                     onIncomingUriConsumed = { incomingUriFlow.value = null },
-                    onBlockedWarningConsumed = { blockedUriWarningFlow.value = null }
+                    onBlockedWarningConsumed = { blockedUriWarningFlow.value = false }
                 )
             }
         }
@@ -150,7 +162,7 @@ class MainActivity : ComponentActivity() {
                 if (FileSafetyUtils.isSafeIncomingUri(this, uri)) {
                     incomingUriFlow.value = uri
                 } else {
-                    blockedUriWarningFlow.value = "Заблокирован небезопасный URI документа"
+                    blockedUriWarningFlow.value = true
                 }
             }
         }

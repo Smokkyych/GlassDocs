@@ -6,16 +6,20 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.annotation.DrawableRes
 
-enum class AppIconCategory(val labelRu: String) {
-    GLASS("Стекло и прозрачные"),
-    MONOCHROME("Монохромные"),
-    COLLECTION("Авторская коллекция")
+enum class AppIconCategory(val labelRu: String, val labelEn: String) {
+    GLASS("Стекло", "Glass"),
+    MONOCHROME("Монохромные", "Monochrome"),
+    COLLECTION("Коллекция", "Collection");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
 }
 
 enum class AppIconOption(
     val aliasSimpleName: String,
     val titleRu: String,
+    val titleEn: String,
     val subtitleRu: String,
+    val subtitleEn: String,
     val category: AppIconCategory,
     @DrawableRes val mipmapRes: Int,
     val enabledByDefault: Boolean = false,
@@ -24,7 +28,9 @@ enum class AppIconOption(
     DEFAULT(
         aliasSimpleName = "LauncherIconDefault",
         titleRu = "Liquid Glass",
+        titleEn = "Liquid Glass",
         subtitleRu = "Классическая",
+        subtitleEn = "Classic",
         category = AppIconCategory.GLASS,
         mipmapRes = R.mipmap.ic_launcher,
         enabledByDefault = true
@@ -32,7 +38,9 @@ enum class AppIconOption(
     CLEAR(
         aliasSimpleName = "LauncherIconClear",
         titleRu = "Прозрачная",
+        titleEn = "Clear",
         subtitleRu = "Чистое стекло",
+        subtitleEn = "Clear glass",
         category = AppIconCategory.GLASS,
         mipmapRes = R.drawable.ic_launcher_clear_icon,
         isTranslucent = true
@@ -40,7 +48,9 @@ enum class AppIconOption(
     FROSTED(
         aliasSimpleName = "LauncherIconFrosted",
         titleRu = "Матовое стекло",
+        titleEn = "Frosted",
         subtitleRu = "Светлый лёд",
+        subtitleEn = "Light ice",
         category = AppIconCategory.GLASS,
         mipmapRes = R.drawable.ic_launcher_frosted_icon,
         isTranslucent = true
@@ -48,7 +58,9 @@ enum class AppIconOption(
     SMOKED(
         aliasSimpleName = "LauncherIconSmoked",
         titleRu = "Тёмное стекло",
+        titleEn = "Smoked",
         subtitleRu = "Дымчатое",
+        subtitleEn = "Smoked glass",
         category = AppIconCategory.GLASS,
         mipmapRes = R.drawable.ic_launcher_smoked_icon,
         isTranslucent = true
@@ -56,59 +68,78 @@ enum class AppIconOption(
     MONO_DARK(
         aliasSimpleName = "LauncherIconMonoDark",
         titleRu = "AMOLED Чёрная",
+        titleEn = "AMOLED Black",
         subtitleRu = "Чистый чёрный",
+        subtitleEn = "Pure black",
         category = AppIconCategory.MONOCHROME,
         mipmapRes = R.mipmap.ic_launcher_mono_dark
     ),
     MONO_LIGHT(
         aliasSimpleName = "LauncherIconMonoLight",
         titleRu = "Белая",
+        titleEn = "White",
         subtitleRu = "Минимализм",
+        subtitleEn = "Minimal",
         category = AppIconCategory.MONOCHROME,
         mipmapRes = R.mipmap.ic_launcher_mono_light
     ),
     MONO_OUTLINE(
         aliasSimpleName = "LauncherIconMonoOutline",
         titleRu = "Контур",
-        subtitleRu = "AMOLED линии",
+        titleEn = "Outline",
+        subtitleRu = "Линии",
+        subtitleEn = "Wireframe",
         category = AppIconCategory.MONOCHROME,
         mipmapRes = R.mipmap.ic_launcher_mono_outline
     ),
     MONO_TITANIUM(
         aliasSimpleName = "LauncherIconMonoTitanium",
         titleRu = "Титан",
+        titleEn = "Titanium",
         subtitleRu = "Графит и серебро",
+        subtitleEn = "Graphite & silver",
         category = AppIconCategory.MONOCHROME,
         mipmapRes = R.mipmap.ic_launcher_mono_titanium
     ),
     PRISM(
         aliasSimpleName = "LauncherIconPrism",
-        titleRu = "Кристалл 3D",
-        subtitleRu = "Призма и блики",
+        titleRu = "Кристалл",
+        titleEn = "Prism",
+        subtitleRu = "Призма",
+        subtitleEn = "3D prism",
         category = AppIconCategory.COLLECTION,
         mipmapRes = R.mipmap.ic_launcher_prism
     ),
     AURORA(
         aliasSimpleName = "LauncherIconAurora",
         titleRu = "Аврора",
-        subtitleRu = "Изумрудное стекло",
+        titleEn = "Aurora",
+        subtitleRu = "Изумруд",
+        subtitleEn = "Emerald glass",
         category = AppIconCategory.COLLECTION,
         mipmapRes = R.mipmap.ic_launcher_aurora
     ),
     NEON(
         aliasSimpleName = "LauncherIconNeon",
         titleRu = "Неон",
+        titleEn = "Neon",
         subtitleRu = "Кибер-контур",
+        subtitleEn = "Cyber glow",
         category = AppIconCategory.COLLECTION,
         mipmapRes = R.mipmap.ic_launcher_neon
     ),
     GOLD(
         aliasSimpleName = "LauncherIconGold",
         titleRu = "Золото",
-        subtitleRu = "Шампань и обсидиан",
+        titleEn = "Gold",
+        subtitleRu = "Шампань",
+        subtitleEn = "Champagne",
         category = AppIconCategory.COLLECTION,
         mipmapRes = R.mipmap.ic_launcher_gold
     );
+
+    fun title(en: Boolean): String = if (en) titleEn else titleRu
+    fun subtitle(en: Boolean): String = if (en) subtitleEn else subtitleRu
 
     fun componentName(context: Context): ComponentName =
         ComponentName(context.packageName, "com.smokkych.glassdocs.$aliasSimpleName")

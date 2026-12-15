@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
@@ -46,7 +48,6 @@ import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,7 +69,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,7 +77,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.smokkych.glassdocs.AppContainer
-import com.smokkych.glassdocs.R
 import com.smokkych.glassdocs.core.files.DocumentCategory
 import com.smokkych.glassdocs.core.files.DocumentFormat
 import com.smokkych.glassdocs.core.files.DocumentItem
@@ -86,11 +85,16 @@ import com.smokkych.glassdocs.core.files.FavoriteFolder
 import com.smokkych.glassdocs.core.files.FileRepository
 import com.smokkych.glassdocs.core.files.FileSafetyUtils
 import com.smokkych.glassdocs.core.files.PinnedFolder
+import com.smokkych.glassdocs.core.files.mergeLibraryDocuments
 import com.smokkych.glassdocs.core.files.suspendRunCatching
 import com.smokkych.glassdocs.core.ui.AdaptiveDialog
+import com.smokkych.glassdocs.core.ui.AdaptiveLinearProgressIndicator
+import com.smokkych.glassdocs.core.ui.AdaptiveLoadingIndicator
 import com.smokkych.glassdocs.core.ui.AdaptiveSectionCard
 import com.smokkych.glassdocs.core.ui.AdaptiveTextField
+import com.smokkych.glassdocs.core.ui.AppLocaleState
 import com.smokkych.glassdocs.core.ui.LocalCustomFontManager
+import com.smokkych.glassdocs.core.ui.LocalIsEnglish
 import com.smokkych.glassdocs.core.ui.LocalModalHost
 import com.smokkych.glassdocs.core.ui.LocalThemeConfig
 import com.smokkych.glassdocs.core.ui.ScreenTitleHeader
@@ -99,6 +103,8 @@ import com.smokkych.glassdocs.core.ui.adaptiveBadgeShape
 import com.smokkych.glassdocs.core.ui.adaptiveChipCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveCornerDp
 import com.smokkych.glassdocs.core.ui.adaptiveGroupedItems
+import com.smokkych.glassdocs.core.ui.adaptiveMorphingChipCornerDp
+import com.smokkych.glassdocs.core.ui.loc
 import com.smokkych.glassdocs.engine.office.ConversionGroup
 import com.smokkych.glassdocs.engine.office.ConversionMatrix
 import com.smokkych.glassdocs.engine.office.ConversionPreset
@@ -110,6 +116,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
+
+private enum class LibrarySortMode(val labelRu: String, val labelEn: String) {
+    DATE_DESC("Сначала новые", "Newest first"),
+    NAME_ASC("По имени (А–Я)", "Name (A–Z)"),
+    SIZE_DESC("Сначала крупные", "Largest first"),
+    SIZE_ASC("Сначала небольшие", "Smallest first");
+
+    fun label(en: Boolean): String = if (en) labelEn else labelRu
+}
 
 @Composable
 fun FilesTabScreen(
@@ -123,14 +138,17 @@ fun FilesTabScreen(
     onHeaderAddClick: () -> Unit = {}
 ) {
     val config = LocalThemeConfig.current
+    val isEn = LocalIsEnglish.current
     val recents by container.fileRepository.recents.collectAsState()
     val scanned by container.fileRepository.scannedFiles.collectAsState()
     val pinnedFolders by container.fileRepository.pinnedFolders.collectAsState()
     val isScanning by container.fileRepository.isScanning.collectAsState()
     val hasScanner by container.allFilesAccess.collectAsState()
 
-    var query by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(DocumentCategory.ALL) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var selectedCategory by rememberSaveable { mutableStateOf(DocumentCategory.ALL) }
+    var sortMode by rememberSaveable { mutableStateOf(LibrarySortMode.DATE_DESC) }
+    var showSortDialog by remember { mutableStateOf(false) }
     var activeSafFolder by remember { mutableStateOf<PinnedFolder?>(null) }
     var safFolderDocs by remember { mutableStateOf<List<DocumentItem>>(emptyList()) }
     val scope = rememberCoroutineScope()
@@ -141,19 +159,22 @@ fun FilesTabScreen(
         } ?: emptyList()
     }
 
-    val mergedDocs = remember(recents, scanned, activeSafFolder, safFolderDocs, query, selectedCategory) {
+    val mergedDocs = remember(recents, scanned, activeSafFolder, safFolderDocs, query, selectedCategory, sortMode) {
         val base = if (activeSafFolder != null) {
             safFolderDocs
         } else {
-            val map = linkedMapOf<String, DocumentItem>()
-            recents.forEach { map[it.id] = it }
-            scanned.forEach { if (!map.containsKey(it.id)) map[it.id] = it }
-            map.values.toList()
+            mergeLibraryDocuments(recents, scanned)
         }
-        base.filter { doc ->
+        val filtered = base.filter { doc ->
             val catOk = selectedCategory == DocumentCategory.ALL || doc.format.category == selectedCategory
             val qOk = query.isBlank() || doc.displayName.contains(query, ignoreCase = true)
             catOk && qOk
+        }
+        when (sortMode) {
+            LibrarySortMode.DATE_DESC -> filtered
+            LibrarySortMode.NAME_ASC -> filtered.sortedBy { it.displayName.lowercase() }
+            LibrarySortMode.SIZE_DESC -> filtered.sortedByDescending { it.sizeBytes }
+            LibrarySortMode.SIZE_ASC -> filtered.sortedBy { it.sizeBytes }
         }
     }
 
@@ -174,32 +195,80 @@ fun FilesTabScreen(
         // Editorial Screen Header
         item(key = "files_header") {
             ScreenTitleHeader(
-                title = "Документы",
-                subtitle = if (mergedDocs.isEmpty()) null else "${mergedDocs.size} в списке",
+                title = loc("Документы", "Documents"),
+                subtitle = if (mergedDocs.isEmpty()) null else loc("${mergedDocs.size} файлов", "${mergedDocs.size} files"),
                 trailing = {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
+                        val sortActive = sortMode != LibrarySortMode.DATE_DESC
+                        SurfaceGlassContainer(
+                            shape = chipShape,
+                            lightweight = true,
                             modifier = Modifier
-                                .clip(chipShape)
-                                .background(
-                                    if (hasScanner) Color(0x2210B981)
-                                    else MaterialTheme.colorScheme.surfaceContainerHigh
-                                )
-                                .clickable {
-                                    if (hasScanner) scope.launch { container.fileRepository.scanDeviceDocuments() }
-                                    else onRequestScannerAccess()
-                                }
-                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                .size(36.dp)
+                                .clickable { showSortDialog = true }
                         ) {
-                            Text(
-                                text = if (hasScanner) stringResource(R.string.scanner_on) else stringResource(R.string.scanner_off),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (hasScanner) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        if (sortActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        else Color.Transparent
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                    contentDescription = loc("Сортировка", "Sort"),
+                                    tint = if (sortActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+
+                        if (hasScanner) {
+                            SurfaceGlassContainer(
+                                shape = chipShape,
+                                lightweight = true,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clickable(enabled = !isScanning) {
+                                        scope.launch { container.fileRepository.scanDeviceDocuments() }
+                                    }
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isScanning) {
+                                        AdaptiveLoadingIndicator(size = 18.dp, strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = loc("Обновить", "Refresh"),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .clip(chipShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                    .clickable { onRequestScannerAccess() }
+                                    .padding(horizontal = 11.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = loc("Доступ", "Access"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                         if (showHeaderAddButton) {
                             Box(
@@ -212,7 +281,7 @@ fun FilesTabScreen(
                             ) {
                                 Icon(
                                     Icons.Rounded.Add,
-                                    contentDescription = "Добавить",
+                                    contentDescription = loc("Добавить", "Add"),
                                     tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -247,7 +316,7 @@ fun FilesTabScreen(
                     Box(modifier = Modifier.weight(1f)) {
                         if (query.isEmpty()) {
                             Text(
-                                text = stringResource(R.string.search_hint),
+                                text = loc("Поиск документов…", "Search documents…"),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -281,25 +350,26 @@ fun FilesTabScreen(
             Spacer(Modifier.height(sectionGap))
         }
 
-        // Format Category Filter Chips
+        // Format Category Filter Chips (+ compact Pin Folder chip when no folders are pinned yet)
         item(key = "files_filters") {
-            val categories = remember {
+            val categories = remember(isEn) {
                 listOf(
-                    DocumentCategory.ALL to "Все",
+                    DocumentCategory.ALL to loc(isEn, "Все", "All"),
                     DocumentCategory.WORD to "Word",
                     DocumentCategory.EXCEL to "Excel",
                     DocumentCategory.PPT to "PPT",
                     DocumentCategory.PDF to "PDF",
-                    DocumentCategory.TEXT to "Текст"
+                    DocumentCategory.TEXT to loc(isEn, "Текст", "Text")
                 )
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(categories, key = { it.first.name }) { (cat, label) ->
                     val selected = selectedCategory == cat
+                    val morphShape = RoundedCornerShape(adaptiveMorphingChipCornerDp(config, selected))
                     if (selected) {
                         Box(
                             modifier = Modifier
-                                .clip(chipShape)
+                                .clip(morphShape)
                                 .background(MaterialTheme.colorScheme.primary)
                                 .clickable { selectedCategory = cat }
                                 .padding(horizontal = 14.dp, vertical = 7.dp)
@@ -313,7 +383,7 @@ fun FilesTabScreen(
                         }
                     } else {
                         SurfaceGlassContainer(
-                            shape = chipShape,
+                            shape = morphShape,
                             lightweight = true,
                             modifier = Modifier.clickable { selectedCategory = cat }
                         ) {
@@ -327,112 +397,29 @@ fun FilesTabScreen(
                         }
                     }
                 }
-            }
-            Spacer(Modifier.height(sectionGap))
-        }
-
-        // Pinned SAF Folders Strip
-        item(key = "files_pinned_folders") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.pinned_folders),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = stringResource(R.string.pin_folder),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onPinFolderClick() }
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-
                 if (pinnedFolders.isEmpty()) {
-                    SurfaceGlassContainer(
-                        shape = RoundedCornerShape(adaptiveCornerDp(config)),
-                        lightweight = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onPinFolderClick() }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = config.uiDensity.rowVerticalDp.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    item(key = "pin_folder_inline_chip") {
+                        SurfaceGlassContainer(
+                            shape = chipShape,
+                            lightweight = true,
+                            modifier = Modifier.clickable { onPinFolderClick() }
                         ) {
-                            Icon(
-                                Icons.Rounded.CreateNewFolder,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = "Закрепить папку через SAF",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                } else {
-                    val folderShape = RoundedCornerShape(adaptiveChipCornerDp(config))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(pinnedFolders, key = { it.treeUri }) { folder ->
-                            val isSelected = activeSafFolder?.treeUri == folder.treeUri
                             Row(
-                                modifier = Modifier
-                                    .clip(folderShape)
-                                    .background(
-                                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                        else MaterialTheme.colorScheme.surfaceContainer
-                                    )
-                                    .clickable {
-                                        activeSafFolder = if (isSelected) null else folder
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
-                                    Icons.Rounded.Folder,
+                                    imageVector = Icons.Rounded.CreateNewFolder,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = folder.displayName,
+                                    text = loc("+ Папка", "+ Folder"),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Открепить папку",
-                                    tint = if (isSelected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                                    },
-                                    modifier = Modifier
-                                        .size(15.dp)
-                                        .clickable {
-                                            if (isSelected) activeSafFolder = null
-                                            scope.launch {
-                                                container.fileRepository.unpinSafFolder(folder.treeUri)
-                                            }
-                                        }
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -442,22 +429,118 @@ fun FilesTabScreen(
             Spacer(Modifier.height(sectionGap))
         }
 
-        // Section Header
-        item(key = "files_list_header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = activeSafFolder?.displayName ?: stringResource(R.string.recent_and_found),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (isScanning) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+        // Compact Pinned Folders Strip (shown only once at least one folder is pinned)
+        if (pinnedFolders.isNotEmpty()) {
+            item(key = "files_pinned_folders") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(pinnedFolders, key = { it.treeUri }) { folder ->
+                        val isSelected = activeSafFolder?.treeUri == folder.treeUri
+                        val folderShape = RoundedCornerShape(adaptiveMorphingChipCornerDp(config, isSelected))
+                        Row(
+                            modifier = Modifier
+                                .clip(folderShape)
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainer
+                                )
+                                .clickable {
+                                    activeSafFolder = if (isSelected) null else folder
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Folder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = folder.displayName,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = loc("Открепить папку", "Unpin folder"),
+                                tint = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                },
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clickable {
+                                        if (isSelected) activeSafFolder = null
+                                        scope.launch {
+                                            container.fileRepository.unpinSafFolder(folder.treeUri)
+                                        }
+                                    }
+                            )
+                        }
+                    }
+                    item(key = "pin_folder_add_more") {
+                        SurfaceGlassContainer(
+                            shape = chipShape,
+                            lightweight = true,
+                            modifier = Modifier.clickable { onPinFolderClick() }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CreateNewFolder,
+                                    contentDescription = loc("Закрепить папку", "Pin folder"),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = loc("+ Папка", "+ Folder"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(sectionGap))
+            }
+        }
+
+        // Section Header (shown only when viewing a pinned folder or non-default sort)
+        if (activeSafFolder != null || sortMode != LibrarySortMode.DATE_DESC) {
+            item(key = "files_list_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = activeSafFolder?.displayName ?: loc("Файлы", "Files"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (sortMode != LibrarySortMode.DATE_DESC) {
+                        Text(
+                            text = sortMode.label(isEn),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showSortDialog = true }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
         }
@@ -466,7 +549,10 @@ fun FilesTabScreen(
             item(key = "files_empty") {
                 AdaptiveSectionCard {
                     Text(
-                        text = stringResource(R.string.empty_files),
+                        text = loc(
+                            "Документов пока нет. Нажмите +, чтобы открыть или создать файл.",
+                            "No documents yet. Tap + to open or create a file."
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -488,6 +574,54 @@ fun FilesTabScreen(
             }
         }
     }
+
+    if (showSortDialog) {
+        AdaptiveDialog(
+            title = loc("Сортировка", "Sort by"),
+            icon = Icons.AutoMirrored.Rounded.Sort,
+            onDismissRequest = { showSortDialog = false },
+            actions = {
+                TextButton(onClick = { showSortDialog = false }) {
+                    Text(loc("Закрыть", "Close"))
+                }
+            }
+        ) {
+            LibrarySortMode.entries.forEach { mode ->
+                val selected = sortMode == mode
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                        .clickable {
+                            sortMode = mode
+                            showSortDialog = false
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = mode.label(isEn),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    )
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 private const val UNGROUPED_FOLDER_FILTER = "__ungrouped__"
@@ -500,13 +634,14 @@ fun FavoritesTabScreen(
     bottomExtraPadding: Dp = 112.dp
 ) {
     val config = LocalThemeConfig.current
+    val isEn = LocalIsEnglish.current
     val recents by container.fileRepository.recents.collectAsState()
     val favoriteFolders by container.fileRepository.favoriteFolders.collectAsState()
     val favorites = remember(recents) { recents.filter { it.isFavorite } }
     val folderNameById = remember(favoriteFolders) { favoriteFolders.associate { it.id to it.name } }
     val scope = rememberCoroutineScope()
 
-    var selectedFolderFilter by remember { mutableStateOf<String?>(null) }
+    var selectedFolderFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var renamingFolder by remember { mutableStateOf<FavoriteFolder?>(null) }
     var deletingFolder by remember { mutableStateOf<FavoriteFolder?>(null) }
@@ -547,8 +682,8 @@ fun FavoritesTabScreen(
     ) {
         item(key = "fav_header") {
             ScreenTitleHeader(
-                title = stringResource(R.string.tab_favorites),
-                subtitle = if (favorites.isEmpty()) null else "Закреплено: ${favorites.size}",
+                title = loc("Избранное", "Favorites"),
+                subtitle = if (favorites.isEmpty()) null else loc(isEn, "Файлов: ${favorites.size}", "${favorites.size} files"),
                 trailing = {
                     SurfaceGlassContainer(
                         shape = chipShape,
@@ -567,7 +702,7 @@ fun FavoritesTabScreen(
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
-                                text = "Папка",
+                                text = loc("Папка", "Folder"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
@@ -589,7 +724,7 @@ fun FavoritesTabScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item(key = "fav_all") {
                         FavoriteFolderChip(
-                            label = "Все (${favorites.size})",
+                            label = loc(isEn, "Все (${favorites.size})", "All (${favorites.size})"),
                             selected = selectedFolderFilter == null,
                             shape = chipShape,
                             onClick = { selectedFolderFilter = null }
@@ -598,7 +733,7 @@ fun FavoritesTabScreen(
                     if (favoriteFolders.isNotEmpty()) {
                         item(key = "fav_ungrouped") {
                             FavoriteFolderChip(
-                                label = "Без папки ($ungroupedCount)",
+                                label = loc(isEn, "Без папки ($ungroupedCount)", "Unfiled ($ungroupedCount)"),
                                 selected = selectedFolderFilter == UNGROUPED_FOLDER_FILTER,
                                 shape = chipShape,
                                 onClick = { selectedFolderFilter = UNGROUPED_FOLDER_FILTER }
@@ -664,7 +799,7 @@ fun FavoritesTabScreen(
                             ) {
                                 Icon(
                                     Icons.Rounded.Edit,
-                                    contentDescription = "Переименовать",
+                                    contentDescription = loc("Переименовать", "Rename"),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -675,7 +810,7 @@ fun FavoritesTabScreen(
                             ) {
                                 Icon(
                                     Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Удалить папку",
+                                    contentDescription = loc("Удалить папку", "Delete folder"),
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -692,9 +827,17 @@ fun FavoritesTabScreen(
                 AdaptiveSectionCard {
                     Text(
                         text = if (favorites.isEmpty()) {
-                            stringResource(R.string.empty_favorites)
+                            loc(
+                                isEn,
+                                "Добавьте важные документы звёздочкой, чтобы они были под рукой.",
+                                "Star important documents to keep them close at hand."
+                            )
                         } else {
-                            "В этой папке пока нет файлов. Нажмите на иконку папки у любого избранного документа, чтобы перенести его сюда."
+                            loc(
+                                isEn,
+                                "В этой папке пока нет файлов.",
+                                "No files in this folder yet."
+                            )
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -723,9 +866,9 @@ fun FavoritesTabScreen(
     // Create Folder Dialog
     if (showCreateFolderDialog) {
         FolderNameDialog(
-            title = "Новая папка избранного",
+            title = loc("Новая папка", "New folder"),
             initialName = "",
-            confirmLabel = "Создать",
+            confirmLabel = loc("Создать", "Create"),
             onDismiss = { showCreateFolderDialog = false },
             onConfirm = { name ->
                 scope.launch {
@@ -741,9 +884,9 @@ fun FavoritesTabScreen(
     val folderToRename = renamingFolder
     if (folderToRename != null) {
         FolderNameDialog(
-            title = "Переименовать папку",
+            title = loc("Переименовать папку", "Rename folder"),
             initialName = folderToRename.name,
-            confirmLabel = "Сохранить",
+            confirmLabel = loc("Сохранить", "Save"),
             onDismiss = { renamingFolder = null },
             onConfirm = { newName ->
                 scope.launch { container.fileRepository.renameFavoriteFolder(folderToRename.id, newName) }
@@ -756,13 +899,13 @@ fun FavoritesTabScreen(
     val folderToDelete = deletingFolder
     if (folderToDelete != null) {
         AdaptiveDialog(
-            title = "Удалить папку?",
-            subtitle = "«${folderToDelete.name}»",
+            title = loc("Удалить папку?", "Delete folder?"),
+            subtitle = folderToDelete.name,
             icon = Icons.Rounded.DeleteOutline,
             onDismissRequest = { deletingFolder = null },
             actions = {
                 TextButton(onClick = { deletingFolder = null }) {
-                    Text("Отмена")
+                    Text(loc("Отмена", "Cancel"))
                 }
                 Button(
                     colors = ButtonDefaults.buttonColors(
@@ -776,12 +919,16 @@ fun FavoritesTabScreen(
                         deletingFolder = null
                     }
                 ) {
-                    Text("Удалить")
+                    Text(loc("Удалить", "Delete"))
                 }
             }
         ) {
             Text(
-                text = "Файлы не удаляются — они останутся в Избранном в разделе «Без папки».",
+                text = loc(
+                    isEn,
+                    "Файлы не удаляются — они останутся в Избранном.",
+                    "Files won't be deleted — they will stay in Favorites."
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -793,18 +940,18 @@ fun FavoritesTabScreen(
     if (docToMove != null) {
         var inlineNewFolder by remember(docToMove.id) { mutableStateOf("") }
         AdaptiveDialog(
-            title = "Папка для документа",
+            title = loc("Папка для документа", "Folder for document"),
             subtitle = docToMove.displayName,
             icon = Icons.AutoMirrored.Rounded.DriveFileMove,
             onDismissRequest = { movingDoc = null },
             actions = {
                 TextButton(onClick = { movingDoc = null }) {
-                    Text("Закрыть")
+                    Text(loc("Закрыть", "Close"))
                 }
             }
         ) {
             MoveFolderOptionRow(
-                label = "Без папки (общий список)",
+                label = loc("Без папки", "Unfiled"),
                 selected = docToMove.favoriteFolderId == null,
                 onClick = {
                     scope.launch { container.fileRepository.moveFavoriteToFolder(docToMove, null) }
@@ -830,7 +977,7 @@ fun FavoritesTabScreen(
                 AdaptiveTextField(
                     value = inlineNewFolder,
                     onValueChange = { inlineNewFolder = it },
-                    placeholder = "Создать новую папку...",
+                    placeholder = loc("Новая папка...", "New folder..."),
                     modifier = Modifier.weight(1f)
                 )
                 Button(
@@ -863,10 +1010,12 @@ private fun FavoriteFolderChip(
     showFolderIcon: Boolean = false,
     onClick: () -> Unit
 ) {
+    val config = LocalThemeConfig.current
+    val resolvedShape = RoundedCornerShape(adaptiveMorphingChipCornerDp(config, selected))
     if (selected) {
         Row(
             modifier = Modifier
-                .clip(shape)
+                .clip(resolvedShape)
                 .background(MaterialTheme.colorScheme.primary)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 13.dp, vertical = 8.dp),
@@ -891,7 +1040,7 @@ private fun FavoriteFolderChip(
         }
     } else {
         SurfaceGlassContainer(
-            shape = shape,
+            shape = resolvedShape,
             lightweight = true,
             modifier = Modifier.clickable(onClick = onClick)
         ) {
@@ -979,12 +1128,11 @@ private fun FolderNameDialog(
     var name by remember(initialName) { mutableStateOf(initialName) }
     AdaptiveDialog(
         title = title,
-        subtitle = "Сгруппируйте важные документы по темам",
         icon = Icons.Rounded.CreateNewFolder,
         onDismissRequest = onDismiss,
         actions = {
             TextButton(onClick = onDismiss) {
-                Text("Отмена")
+                Text(loc("Отмена", "Cancel"))
             }
             Button(
                 enabled = name.isNotBlank(),
@@ -998,7 +1146,7 @@ private fun FolderNameDialog(
         AdaptiveTextField(
             value = name,
             onValueChange = { name = it },
-            placeholder = "Учёба, Работа, Чеки..."
+            placeholder = loc("Учёба, Работа, Чеки...", "Study, Work, Receipts...")
         )
     }
 }
@@ -1014,26 +1162,33 @@ fun ConverterTabScreen(
 ) {
     val context = LocalContext.current
     val config = LocalThemeConfig.current
+    val isEn = LocalIsEnglish.current
     val scope = rememberCoroutineScope()
     val recents by container.fileRepository.recents.collectAsState()
     val scanned by container.fileRepository.scannedFiles.collectAsState()
 
     var lokInstalled by remember { mutableStateOf<Boolean?>(null) }
-    var activePreset by remember { mutableStateOf<ConversionPreset?>(null) }
-    var activePdfTool by remember { mutableStateOf<PdfToolkitTool?>(null) }
+    var activePresetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var activePdfToolId by rememberSaveable { mutableStateOf<String?>(null) }
+    val activePreset = remember(activePresetId) {
+        activePresetId?.let { id -> ConversionMatrix.presets.firstOrNull { it.id == id } }
+    }
+    val activePdfTool = remember(activePdfToolId) {
+        activePdfToolId?.let { id -> PdfToolkitTool.entries.firstOrNull { it.id == id } }
+    }
 
     LaunchedEffect(pendingPdfToolId) {
         if (pendingPdfToolId != null) {
             val matched = PdfToolkitTool.entries.firstOrNull { it.id == pendingPdfToolId }
             if (matched != null) {
-                activePreset = null
-                activePdfTool = matched
+                activePresetId = null
+                activePdfToolId = matched.id
             }
             onConsumePendingPdfTool()
         }
     }
     val modalHost = LocalModalHost.current
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     var isConverting by remember { mutableStateOf(false) }
     var convertingLabel by remember { mutableStateOf<String?>(null) }
@@ -1061,7 +1216,7 @@ fun ConverterTabScreen(
         conversionJob = null
         isConverting = false
         convertingLabel = null
-        activePreset = null
+        activePresetId = null
         searchQuery = ""
         conversionError = null
         savedMessage = null
@@ -1084,13 +1239,14 @@ fun ConverterTabScreen(
                                 inp.copyTo(out)
                                 out.flush()
                             }
-                        } ?: error("Не удалось открыть файл для записи")
+                        } ?: error(loc(isEn, "Не удалось открыть файл для записи", "Unable to open file for writing"))
                     }
                     val resolved = container.fileRepository.resolveDocumentFromUri(targetUri, persistPermission = true)
                     container.fileRepository.recordOpened(resolved)
-                    savedMessage = "Сохранено: ${resolved.displayName}"
+                    savedMessage = loc(isEn, "Сохранено: ${resolved.displayName}", "Saved: ${resolved.displayName}")
                 }.onFailure { err ->
-                    conversionError = err.localizedMessage ?: "Не удалось сохранить результат"
+                    conversionError = err.localizedMessage
+                        ?: loc(isEn, "Не удалось сохранить результат", "Failed to save result")
                 }
             }
         }
@@ -1099,7 +1255,8 @@ fun ConverterTabScreen(
     val runConversion: (DocumentItem, DocumentFormat, String?) -> Unit = { source, targetFmt, pwd ->
         if (!isConverting) {
             conversionJob?.cancel()
-            conversionJob = scope.launch {
+            var thisJob: Job? = null
+            thisJob = scope.launch {
                 isConverting = true
                 convertingLabel = "${source.displayName} → ${targetFmt.extension.uppercase()}"
                 conversionError = null
@@ -1145,7 +1302,8 @@ fun ConverterTabScreen(
                             }
                         }
                     }.onFailure { err ->
-                        conversionError = err.localizedMessage ?: "Ошибка конвертации"
+                        conversionError = err.localizedMessage
+                            ?: loc(isEn, "Ошибка конвертации", "Conversion error")
                     }
                 } finally {
                     tempWsHash?.let { hash ->
@@ -1153,10 +1311,14 @@ fun ConverterTabScreen(
                             container.workspaceManager.cleanWorkspace(hash)
                         }
                     }
-                    isConverting = false
-                    convertingLabel = null
+                    if (conversionJob === thisJob) {
+                        conversionJob = null
+                        isConverting = false
+                        convertingLabel = null
+                    }
                 }
             }
+            conversionJob = thisJob
         }
     }
 
@@ -1170,9 +1332,18 @@ fun ConverterTabScreen(
                 suspendRunCatching {
                     container.fileRepository.resolveDocumentFromUri(uri, persistPermission = true)
                 }.onSuccess { doc ->
-                    runConversion(doc, preset.targetFormat, null)
+                    if (doc.format !in preset.sourceFormats) {
+                        conversionError = loc(
+                            isEn,
+                            "Неподходящий формат файла (${doc.badgeLabel()}). Требуется: ${preset.acceptedSubtitle}",
+                            "Unsupported file format (${doc.badgeLabel()}). Expected: ${preset.acceptedSubtitle}"
+                        )
+                    } else {
+                        runConversion(doc, preset.targetFormat, null)
+                    }
                 }.onFailure { err ->
-                    conversionError = err.localizedMessage ?: "Не удалось открыть выбранный файл"
+                    conversionError = err.localizedMessage
+                        ?: loc(isEn, "Не удалось открыть выбранный файл", "Failed to open selected file")
                 }
             }
         }
@@ -1187,12 +1358,11 @@ fun ConverterTabScreen(
         if (preset == null) {
             emptyList()
         } else {
-            val map = linkedMapOf<String, DocumentItem>()
-            recents.forEach { if (it.format in preset.sourceFormats) map[it.id] = it }
-            scanned.forEach { if (it.format in preset.sourceFormats && !map.containsKey(it.id)) map[it.id] = it }
+            val merged = mergeLibraryDocuments(recents, scanned)
+                .filter { it.format in preset.sourceFormats }
             val q = searchQuery.trim()
-            if (q.isEmpty()) map.values.toList()
-            else map.values.filter { it.displayName.contains(q, ignoreCase = true) }
+            if (q.isEmpty()) merged
+            else merged.filter { it.displayName.contains(q, ignoreCase = true) }
         }
     }
 
@@ -1217,39 +1387,36 @@ fun ConverterTabScreen(
             // STEP 1: Choose conversion direction ("from -> to")
             item(key = "conv_header") {
                 ScreenTitleHeader(
-                    title = stringResource(R.string.converter_title),
-                    subtitle = "Выберите направление конвертации • 100% локально"
+                    title = loc("Конвертер", "Convert")
                 )
             }
 
-            item(key = "conv_engine_pill") {
-                SurfaceGlassContainer(
-                    shape = RoundedCornerShape(cardCorner),
-                    lightweight = true,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            if (lokInstalled == false) {
+                item(key = "conv_engine_err") {
+                    SurfaceGlassContainer(
+                        shape = RoundedCornerShape(cardCorner),
+                        lightweight = true,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            Icons.Rounded.SwapHoriz,
-                            contentDescription = null,
-                            tint = if (lokInstalled == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = when (lokInstalled) {
-                                true -> "LibreOfficeKit 26.2 (:doc_engine) готов • без интернета"
-                                false -> "Нативный движок LibreOfficeKit не найден"
-                                null -> "Подключение к :doc_engine..."
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.SwapHoriz,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = loc("Модуль конвертации недоступен", "Conversion engine unavailable"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
@@ -1257,7 +1424,7 @@ fun ConverterTabScreen(
             // Images & PDF Toolkit (Images -> PDF, PDF -> Images, Merge PDF, Split PDF)
             item(key = "conv_group_pdf_toolkit") {
                 Text(
-                    text = "Изображения и PDF-инструменты",
+                    text = loc("Изображения и PDF", "Images & PDF"),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
@@ -1274,7 +1441,7 @@ fun ConverterTabScreen(
                         PdfToolkitPresetCard(
                             tool = toolItem,
                             cornerRadius = cardCorner,
-                            onClick = { activePdfTool = toolItem },
+                            onClick = { activePdfToolId = toolItem.id },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1288,7 +1455,7 @@ fun ConverterTabScreen(
                 val groupPresets = ConversionMatrix.presets.filter { it.group == group }
                 item(key = "conv_group_${group.name}") {
                     Text(
-                        text = group.titleRu,
+                        text = group.title(isEn),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp)
@@ -1309,7 +1476,7 @@ fun ConverterTabScreen(
                                 onClick = {
                                     conversionJob?.cancel()
                                     conversionJob = null
-                                    activePreset = itemPreset
+                                    activePresetId = itemPreset.id
                                     searchQuery = ""
                                     conversionError = null
                                     savedMessage = null
@@ -1325,7 +1492,7 @@ fun ConverterTabScreen(
                 }
             }
         } else {
-            // STEP 2: Pick a compatible recent/scanned file with search OR pick manually via SAF
+            // STEP 2: Pick a compatible recent/scanned file with search OR pick manually
             item(key = "conv_step2_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1342,7 +1509,7 @@ fun ConverterTabScreen(
                                 conversionJob = null
                                 isConverting = false
                                 convertingLabel = null
-                                activePreset = null
+                                activePresetId = null
                                 searchQuery = ""
                                 conversionError = null
                                 savedMessage = null
@@ -1352,7 +1519,7 @@ fun ConverterTabScreen(
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Назад",
+                                contentDescription = loc("Назад", "Back"),
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1360,7 +1527,7 @@ fun ConverterTabScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = preset.title,
+                            text = preset.localizedTitle(isEn),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground,
@@ -1369,9 +1536,13 @@ fun ConverterTabScreen(
                         )
                         Text(
                             text = if (preset.isLossy) {
-                                "${preset.acceptedSubtitle} • форматирование может упроститься"
+                                loc(
+                                    isEn,
+                                    "${preset.acceptedSubtitle} • форматирование может упроститься",
+                                    "${preset.acceptedSubtitle} • layout may simplify"
+                                )
                             } else {
-                                "Поддерживаются: ${preset.acceptedSubtitle}"
+                                preset.acceptedSubtitle
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1387,19 +1558,28 @@ fun ConverterTabScreen(
                 item(key = "conv_status_card") {
                     AdaptiveSectionCard {
                         if (isConverting) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.padding(vertical = 4.dp)
                             ) {
-                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.2.dp)
-                                Text(
-                                    text = "Конвертация: ${convertingLabel.orEmpty()}...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    AdaptiveLoadingIndicator(size = 20.dp, strokeWidth = 2.2.dp)
+                                    Text(
+                                        text = loc(
+                                            isEn,
+                                            "Конвертация: ${convertingLabel.orEmpty()}...",
+                                            "Converting: ${convertingLabel.orEmpty()}..."
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                AdaptiveLinearProgressIndicator()
                             }
                         }
                         conversionError?.let { err ->
@@ -1427,7 +1607,11 @@ fun ConverterTabScreen(
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = "Готово: ${file.name} (${formatSize(file.length())})",
+                                        text = loc(
+                                            isEn,
+                                            "Готово: ${file.name} (${formatSize(file.length(), false)})",
+                                            "Done: ${file.name} (${formatSize(file.length(), true)})"
+                                        ),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
@@ -1446,7 +1630,7 @@ fun ConverterTabScreen(
                                     ) {
                                         Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Сохранить", fontSize = 13.sp)
+                                        Text(loc("Сохранить", "Save"), fontSize = 13.sp)
                                     }
                                     FilledTonalButton(
                                         onClick = {
@@ -1458,7 +1642,7 @@ fun ConverterTabScreen(
                                                 format = fmt,
                                                 sizeBytes = file.length(),
                                                 lastModifiedMs = file.lastModified(),
-                                                originLabel = "Конвертер"
+                                                originLabel = loc(isEn, "Конвертер", "Converter")
                                             )
                                             onOpenDocument(tempDoc)
                                         },
@@ -1467,7 +1651,7 @@ fun ConverterTabScreen(
                                     ) {
                                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Открыть", fontSize = 13.sp)
+                                        Text(loc("Открыть", "Open"), fontSize = 13.sp)
                                     }
                                 }
                                 savedMessage?.let { msg ->
@@ -1506,7 +1690,11 @@ fun ConverterTabScreen(
                         Box(modifier = Modifier.weight(1f)) {
                             if (searchQuery.isEmpty()) {
                                 Text(
-                                    text = "Поиск среди файлов (${preset.acceptedSubtitle})...",
+                                    text = loc(
+                                        isEn,
+                                        "Поиск (${preset.acceptedSubtitle})...",
+                                        "Search (${preset.acceptedSubtitle})..."
+                                    ),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                                     maxLines = 1,
@@ -1532,7 +1720,7 @@ fun ConverterTabScreen(
                             ) {
                                 Icon(
                                     Icons.Rounded.Close,
-                                    contentDescription = "Очистить",
+                                    contentDescription = loc("Очистить", "Clear"),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1542,35 +1730,33 @@ fun ConverterTabScreen(
                 }
             }
 
-            // Manual SAF file picker button
+            // Manual file picker button
             item(key = "conv_pick_saf") {
                 Button(
                     onClick = {
                         val mimes = preset.sourceFormats.map { it.mimeType }.distinct().toTypedArray()
                         pickForPresetLauncher.launch(if (mimes.isNotEmpty()) mimes else arrayOf("*/*"))
                     },
-                    enabled = lokInstalled == true && !isConverting,
+                    enabled = (lokInstalled == true || preset.id == "pdf_to_docx") && !isConverting,
                     shape = RoundedCornerShape(chipCorner),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Выбрать файл с устройства (SAF)")
+                    Text(loc("Выбрать с устройства", "Pick from device"))
                 }
             }
 
             // Compatible recent & scanned files list
-            item(key = "conv_files_header") {
-                Text(
-                    text = if (compatibleFiles.isNotEmpty()) {
-                        "Недавние и найденные (${compatibleFiles.size})"
-                    } else {
-                        "Недавние и найденные"
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
+            if (compatibleFiles.isNotEmpty()) {
+                item(key = "conv_files_header") {
+                    Text(
+                        text = loc(isEn, "Файлы (${compatibleFiles.size})", "Files (${compatibleFiles.size})"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
             }
 
             if (compatibleFiles.isEmpty()) {
@@ -1578,9 +1764,17 @@ fun ConverterTabScreen(
                     AdaptiveSectionCard {
                         Text(
                             text = if (searchQuery.isNotBlank()) {
-                                "По запросу «$searchQuery» подходящих файлов не найдено."
+                                loc(
+                                    isEn,
+                                    "По запросу «$searchQuery» файлов не найдено.",
+                                    "No files match \"$searchQuery\"."
+                                )
                             } else {
-                                "Подходящих файлов (${preset.acceptedSubtitle}) пока нет в списке. Нажмите «Выбрать файл с устройства», чтобы указать файл вручную."
+                                loc(
+                                    isEn,
+                                    "Подходящих файлов (${preset.acceptedSubtitle}) нет в списке.",
+                                    "No matching files (${preset.acceptedSubtitle}) found."
+                                )
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1623,7 +1817,7 @@ fun ConverterTabScreen(
             PdfToolkitStepScreen(
                 tool = selectedTool,
                 container = container,
-                onBack = { activePdfTool = null },
+                onBack = { activePdfToolId = null },
                 onOpenDocument = onOpenDocument,
                 topExtraPadding = topExtraPadding,
                 bottomExtraPadding = bottomExtraPadding
@@ -1641,6 +1835,7 @@ private fun ConversionPresetCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isEn = LocalIsEnglish.current
     val srcColor = formatBadgeColor(preset.sourceFormats.firstOrNull() ?: DocumentFormat.DOCX)
     val dstColor = formatBadgeColor(preset.targetFormat)
 
@@ -1694,7 +1889,7 @@ private fun ConversionPresetCard(
             }
 
             Text(
-                text = preset.title,
+                text = preset.localizedTitle(isEn),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -1722,6 +1917,7 @@ internal fun DocumentRowContent(
     onToggleFavorite: () -> Unit
 ) {
     val config = LocalThemeConfig.current
+    val isEn = LocalIsEnglish.current
     val badgeColor = formatBadgeColor(item.format)
     val badgeShape = adaptiveBadgeShape(config)
     val badgeSize = config.fileBadgeSizeDp.coerceIn(30, 58)
@@ -1742,7 +1938,7 @@ internal fun DocumentRowContent(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = item.format.extension.uppercase().take(4).ifBlank { "DOC" },
+                text = item.badgeLabel(),
                 color = Color.White,
                 fontSize = badgeFontSp,
                 fontWeight = FontWeight.Bold
@@ -1758,11 +1954,13 @@ internal fun DocumentRowContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val metaParts = remember(folderBadge, item.sizeBytes, item.totalPages, item.lastPage, item.originLabel) {
+            val metaParts = remember(folderBadge, item.sizeBytes, item.totalPages, item.lastPage, item.originLabel, isEn) {
                 buildList {
                     if (!folderBadge.isNullOrBlank()) add(folderBadge)
-                    if (item.sizeBytes > 0) add(formatSize(item.sizeBytes))
-                    if (item.totalPages > 0) add("Стр. ${item.lastPage + 1}/${item.totalPages}")
+                    if (item.sizeBytes > 0) add(formatSize(item.sizeBytes, isEn))
+                    if (item.totalPages > 0) add(
+                        loc(isEn, "Стр. ${item.lastPage + 1}/${item.totalPages}", "p. ${item.lastPage + 1}/${item.totalPages}")
+                    )
                     if (item.originLabel.isNotBlank()) add(item.originLabel)
                 }.joinToString(" • ")
             }
@@ -1780,7 +1978,7 @@ internal fun DocumentRowContent(
             IconButton(onClick = onMoveToFolder) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.DriveFileMove,
-                    contentDescription = "В папку",
+                    contentDescription = loc("В папку", "Move to folder"),
                     tint = if (item.favoriteFolderId != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
@@ -1805,10 +2003,10 @@ internal fun formatBadgeColor(format: DocumentFormat): Color = when (format.cate
     DocumentCategory.ALL -> Color(0xFF475569)
 }
 
-internal fun formatSize(bytes: Long): String = when {
-    bytes >= 1024 * 1024 -> "%.1f МБ".format(bytes / (1024f * 1024f))
-    bytes >= 1024 -> "${bytes / 1024} КБ"
-    else -> "$bytes Б"
+internal fun formatSize(bytes: Long, en: Boolean = AppLocaleState.isEnglish): String = when {
+    bytes >= 1024 * 1024 -> "%.1f %s".format(bytes / (1024f * 1024f), if (en) "MB" else "МБ")
+    bytes >= 1024 -> "${bytes / 1024} ${if (en) "KB" else "КБ"}"
+    else -> "$bytes ${if (en) "B" else "Б"}"
 }
 
 fun buildAllFilesAccessIntent(packageName: String): Intent =

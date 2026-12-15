@@ -46,12 +46,30 @@ class UiModelsTest {
         // Clearing A empties the stack
         host.clear(tokenA)
         assertFalse(host.isShowing)
+        host.clearLastRenderedIfIdle()
+        assertEquals(null, host.lastRenderedContent)
     }
 
     @Test
     fun appThemeConfig_fontLabels_stripExtensionsAndUnderscores() {
         val cfg = AppThemeConfig(appCustomFontFile = "Inter_Medium.ttf", docCustomFontFile = null)
-        assertEquals("Inter Medium", cfg.activeAppFontLabel())
-        assertEquals(DocumentFont.SYSTEM.labelRu, cfg.activeDocFontLabel())
+        assertEquals("Inter Medium", cfg.activeAppFontLabel(en = false))
+        assertEquals("Inter Medium", cfg.activeAppFontLabel(en = true))
+        assertEquals(DocumentFont.SYSTEM.labelRu, cfg.activeDocFontLabel(en = false))
+        assertEquals(DocumentFont.SYSTEM.labelEn, cfg.activeDocFontLabel(en = true))
+        assertEquals(NavLabelMode.SELECTED_ONLY, cfg.navLabelMode)
+        assertFalse(cfg.codeWrapLines)
+    }
+
+    @Test
+    fun appLanguage_resolvesRussianAndEnglishCorrectly() {
+        assertFalse(AppLanguage.RU.isEnglish())
+        assertTrue(AppLanguage.EN.isEnglish())
+        assertEquals("Файлы", loc(en = false, ru = "Файлы", enStr = "Files"))
+        assertEquals("Files", loc(en = true, ru = "Файлы", enStr = "Files"))
+        assertEquals("Авто", AppLanguage.SYSTEM.label(en = false))
+        assertEquals("System", AppLanguage.SYSTEM.label(en = true))
+        assertEquals("Русский", AppLanguage.RU.label(en = true))
+        assertEquals("Docked bottom", NavBarPosition.BOTTOM_DOCKED.label(en = true))
     }
 }

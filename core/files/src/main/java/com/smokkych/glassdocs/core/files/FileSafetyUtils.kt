@@ -20,6 +20,17 @@ inline fun <R> suspendRunCatching(block: () -> R): Result<R> = try {
     Result.failure(t)
 }
 
+/**
+ * Shared lightweight language flag synced from UI ThemeRepository so non-UI modules
+ * (:core:files, :engine:office, :engine:pdf) format user-facing errors in the active app language.
+ */
+object CoreLocale {
+    @Volatile
+    var isEnglish: Boolean = !java.util.Locale.getDefault().language.equals("ru", ignoreCase = true)
+
+    fun text(ru: String, en: String): String = if (isEnglish) en else ru
+}
+
 object FileSafetyUtils {
 
     private val UNSAFE_NAME_CHARS = Regex("[^a-zA-Zа-яА-ЯёЁ0-9._ -]")

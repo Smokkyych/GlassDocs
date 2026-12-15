@@ -257,11 +257,14 @@ fun GlassDocsTheme(
     }
 
     val activeGlass = rememberActiveGlassCapabilities()
+    val isEnglish = config.appLanguage.isEnglish()
+    AppLocaleState.isEnglish = isEnglish
 
     CompositionLocalProvider(
         LocalThemeConfig provides config,
         LocalActiveGlass provides activeGlass,
         LocalIsDarkTheme provides isDark,
+        LocalIsEnglish provides isEnglish,
         LocalCustomFontManager provides customFontManager
     ) {
         MaterialTheme(

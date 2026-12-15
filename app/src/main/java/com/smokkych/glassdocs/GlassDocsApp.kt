@@ -2,6 +2,7 @@ package com.smokkych.glassdocs
 
 import android.app.Application
 import android.content.Context
+import com.smokkych.glassdocs.core.files.CoreLocale
 import com.smokkych.glassdocs.core.files.FileRepository
 import com.smokkych.glassdocs.core.files.SafeWorkspaceManager
 import com.smokkych.glassdocs.core.ui.CustomFontManager
@@ -32,6 +33,11 @@ class AppContainer(context: Context) {
     val allFilesAccess: StateFlow<Boolean> = _allFilesAccess.asStateFlow()
 
     init {
+        applicationScope.launch {
+            themeRepository.config.collect { cfg ->
+                CoreLocale.isEnglish = cfg.appLanguage.isEnglish()
+            }
+        }
         applicationScope.launch {
             _allFilesAccess.value = fileRepository.hasAllFilesAccess()
             workspaceManager.pruneStaleCaches()

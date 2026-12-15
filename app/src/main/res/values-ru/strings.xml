@@ -1,37 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">GlassDocs</string>
-    <string name="tab_files">Файлы</string>
-    <string name="tab_favorites">Избр.</string>
-    <string name="tab_converter">Конв.</string>
-    <string name="tab_settings">Настр.</string>
-    <string name="search_hint">Поиск документов…</string>
-    <string name="scanner_on">Сканер ✓</string>
-    <string name="scanner_off">Только SAF</string>
-    <string name="pinned_folders">Закреплённые папки (SAF)</string>
-    <string name="pin_folder">+ Папка</string>
-    <string name="recent_and_found">Недавние и найденные</string>
-    <string name="empty_files">Документов пока нет. Нажми +, чтобы открыть или создать файл, либо включи авто-сканер.</string>
-    <string name="empty_favorites">Нажми на звёздочку у любого файла, чтобы закрепить его здесь.</string>
-    <string name="open_file_saf">Открыть файл (SAF)</string>
-    <string name="create_md">Новый Markdown (.md)</string>
-    <string name="create_txt">Новый текст (.txt)</string>
-    <string name="save">Сохранить</string>
-    <string name="save_as">Сохранить как…</string>
-    <string name="edit">Править</string>
-    <string name="draft_banner">Найден несохранённый черновик. Восстановить?</string>
-    <string name="restore">Восстановить</string>
-    <string name="discard">Удалить</string>
-    <string name="converter_title">Офлайн-конвертер</string>
-    <string name="settings_title">Настройки</string>
-    <string name="style_section">Стиль интерфейса</string>
-    <string name="theme_mode_section">Режим темы</string>
-    <string name="accent_section">Акцентный цвет</string>
-    <string name="page_mode_section">Режим страницы документа</string>
-    <string name="storage_section">Хранилище и авто-сканер</string>
-    <string name="grant_all_files">Включить авто-сканер (доступ ко всем файлам)</string>
-    <string name="rescan_now">Пересканировать документы</string>
-    <string name="updates_section">Обновления и лицензии</string>
-    <string name="check_updates">Проверить GitHub Releases</string>
-    <string name="licenses_title">Открытые лицензии</string>
 </resources>

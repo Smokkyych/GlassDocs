@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.os.IBinder
 import android.os.SharedMemory
 import androidx.core.graphics.createBitmap
+import com.smokkych.glassdocs.core.files.CoreLocale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -317,12 +318,59 @@ class LokClient(private val context: Context) {
         }
     }
 
+    private fun localizedEngineError(
+        code: Int,
+        rawError: String?,
+        fallbackRu: String,
+        fallbackEn: String
+    ): String {
+        val defaultByCode = when (code) {
+            LokEngineService.ERR_LOK_NOT_BUNDLED -> CoreLocale.text(
+                "Модуль просмотра офисных документов недоступен",
+                "Office document engine is not available"
+            )
+            LokEngineService.ERR_INIT_FAILED -> CoreLocale.text(
+                "Не удалось запустить движок документов",
+                "Failed to initialize document engine"
+            )
+            LokEngineService.ERR_PASSWORD_REQUIRED -> CoreLocale.text(
+                "Документ защищён паролем",
+                "Document is password-protected"
+            )
+            LokEngineService.ERR_SAVE_FAILED -> CoreLocale.text(
+                "Не удалось сохранить документ",
+                "Failed to save document"
+            )
+            LokEngineService.ERR_CONVERT_FAILED -> CoreLocale.text(
+                "Не удалось конвертировать файл",
+                "Failed to convert file"
+            )
+            LokEngineService.ERR_OPEN_FAILED -> CoreLocale.text(
+                "Не удалось открыть документ",
+                "Failed to open document"
+            )
+            LokEngineService.ERR_INTERNAL -> CoreLocale.text(
+                "Внутренняя ошибка обработки документа",
+                "Internal document processing error"
+            )
+            else -> CoreLocale.text(fallbackRu, fallbackEn)
+        }
+        val trimmed = rawError?.trim().orEmpty()
+        // Pass through native non-Cyrillic engine diagnostics only when detailed and non-generic
+        return if (trimmed.isNotEmpty() && code == LokEngineService.ERR_NONE) trimmed else defaultByCode
+    }
+
     suspend fun openDocument(file: File, password: String? = null): LokOpenResult = withContext(Dispatchers.IO) {
         docGeneration.incrementAndGet()
         docLifecycleMutex.withLock {
             cancelIdleReclaim()
             val svc = ensureConnected()
-                ?: return@withLock LokOpenResult.Error("Не удалось подключиться к процессу :doc_engine")
+                ?: return@withLock LokOpenResult.Error(
+                    CoreLocale.text(
+                        "Не удалось подключиться к движку документов",
+                        "Failed to connect to document engine"
+                    )
+                )
             _unoStates.value = emptyMap()
             _cursorRect.value = null
             _selectionRects.value = emptyList()
@@ -333,11 +381,13 @@ class LokClient(private val context: Context) {
                 hasActiveDocument = false
                 scheduleIdleReclaimIfUnused()
                 val code = runCatching { svc.lastErrorCode }.getOrDefault(LokEngineService.ERR_OPEN_FAILED)
-                val err = runCatching { svc.lastError }.getOrDefault("Не удалось открыть документ")
+                val err = runCatching { svc.lastError }.getOrNull()
                 return@withLock if (code == LokEngineService.ERR_PASSWORD_REQUIRED) {
                     LokOpenResult.PasswordRequired(wrongPassword = !password.isNullOrEmpty())
                 } else {
-                    LokOpenResult.Error(err.ifBlank { "Не удалось открыть документ" })
+                    LokOpenResult.Error(
+                        localizedEngineError(code, err, "Не удалось открыть документ", "Failed to open document")
+                    )
                 }
             }
             hasActiveDocument = true
@@ -460,7 +510,12 @@ class LokClient(private val context: Context) {
         activeConversions.incrementAndGet()
         try {
             val svc = ensureConnected()
-                ?: return@withContext LokConversionResult.Error("Не удалось подключиться к :doc_engine")
+                ?: return@withContext LokConversionResult.Error(
+                    CoreLocale.text(
+                        "Не удалось подключиться к движку документов",
+                        "Failed to connect to document engine"
+                    )
+                )
             val ok = runCatching {
                 svc.convertDocument(inputFile.absolutePath, outputFile.absolutePath, targetFormat, password)
             }.getOrDefault(false)
@@ -468,11 +523,13 @@ class LokClient(private val context: Context) {
                 LokConversionResult.Success(outputFile)
             } else {
                 val code = runCatching { svc.lastErrorCode }.getOrDefault(LokEngineService.ERR_CONVERT_FAILED)
-                val err = runCatching { svc.lastError }.getOrDefault("Ошибка конвертации")
+                val err = runCatching { svc.lastError }.getOrNull()
                 if (code == LokEngineService.ERR_PASSWORD_REQUIRED) {
                     LokConversionResult.PasswordRequired(wrongPassword = !password.isNullOrEmpty())
                 } else {
-                    LokConversionResult.Error(err.ifBlank { "Ошибка конвертации" })
+                    LokConversionResult.Error(
+                        localizedEngineError(code, err, "Ошибка конвертации", "Conversion error")
+                    )
                 }
             }
         } finally {

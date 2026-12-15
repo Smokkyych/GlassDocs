@@ -228,13 +228,19 @@ internal class GlassDocsDatabase(context: Context) : SQLiteOpenHelper(
 
     private fun readDocumentRow(c: android.database.Cursor): DocumentItem {
         val raw = c.getString(c.getColumnIndexOrThrow("source_raw"))
+        val source = DocumentSource.parse(raw)
         val formatName = c.getString(c.getColumnIndexOrThrow("format_name"))
         val format = runCatching { DocumentFormat.valueOf(formatName) }.getOrDefault(DocumentFormat.UNKNOWN)
         val folderCol = c.getColumnIndex("favorite_folder_id")
         val folderId = if (folderCol >= 0 && !c.isNull(folderCol)) c.getString(folderCol) else null
+        val originLabel = if (source is DocumentSource.LocalFile) {
+            java.io.File(source.path).parentFile?.name.orEmpty()
+        } else {
+            ""
+        }
         return DocumentItem(
             id = c.getString(c.getColumnIndexOrThrow("id")),
-            source = DocumentSource.parse(raw),
+            source = source,
             displayName = c.getString(c.getColumnIndexOrThrow("display_name")),
             format = format,
             sizeBytes = c.getLong(c.getColumnIndexOrThrow("size_bytes")),
@@ -243,7 +249,8 @@ internal class GlassDocsDatabase(context: Context) : SQLiteOpenHelper(
             lastPage = c.getInt(c.getColumnIndexOrThrow("last_page")),
             totalPages = c.getInt(c.getColumnIndexOrThrow("total_pages")),
             isFavorite = c.getInt(c.getColumnIndexOrThrow("is_favorite")) == 1,
-            favoriteFolderId = folderId
+            favoriteFolderId = folderId,
+            originLabel = originLabel
         )
     }
 

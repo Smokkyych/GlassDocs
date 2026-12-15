@@ -113,6 +113,13 @@ class PdfCoordinateAndRangeTest {
         }
     }
 
+    @Test
+    fun escapeXml_stripsIllegalXml10CharsAndLoneSurrogates_whilePreservingValidEmoji() {
+        val raw = "A\u0000\u000B\uFFFE\uFFFF\uD83D" + "B\uDC00C\uD83D\uDE00D\t\n"
+        val escaped = PdfToolkit.escapeXml(raw)
+        assertEquals("ABC\uD83D\uDE00D\t\n", escaped)
+    }
+
     private fun assertPairEquals(expected: Pair<Float, Float>, actual: Pair<Float, Float>) {
         assertEquals(expected.first, actual.first, 1e-3f)
         assertEquals(expected.second, actual.second, 1e-3f)
