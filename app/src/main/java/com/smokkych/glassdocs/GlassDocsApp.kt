@@ -24,7 +24,7 @@ class AppContainer(context: Context) {
     val workspaceManager = SafeWorkspaceManager(context, fileRepository)
     val lokClient = LokClient(context)
     val updateChecker = UpdateChecker(
-        owner = "smokkych",
+        owner = "Smokkyych",
         repo = "glassdocs",
         currentVersion = BuildConfig.VERSION_NAME
     )

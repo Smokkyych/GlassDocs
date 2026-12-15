@@ -3,7 +3,7 @@
 > **100% офлайн просмотрщик, редактор и конвертер документов для Android**  
 > *Offline-first document viewer, editor, PDF toolkit & converter built with Kotlin and Jetpack Compose.*
 
-[![GitHub Release](https://img.shields.io/github/v/release/smokkych/glassdocs?include_prereleases&label=Release)](https://github.com/smokkych/glassdocs/releases/latest)
+[![GitHub Release](https://img.shields.io/github/v/release/Smokkyych/glassdocs?include_prereleases&label=Release)](https://github.com/Smokkyych/glassdocs/releases/latest)
 [![Android](https://img.shields.io/badge/Android-10%2B%20(arm64--v8a)-3DDC84?logo=android&logoColor=white)](#скачать)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)](#архитектура)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -14,7 +14,7 @@ GlassDocs открывает, редактирует, аннотирует и к
 
 ## Скачать
 
-Актуальный APK доступен на странице **[GitHub Releases](https://github.com/smokkych/glassdocs/releases/latest)**:
+Актуальный APK доступен на странице **[GitHub Releases](https://github.com/Smokkyych/glassdocs/releases/latest)**:
 
 | Файл | Устройства |
 | :--- | :--- |
