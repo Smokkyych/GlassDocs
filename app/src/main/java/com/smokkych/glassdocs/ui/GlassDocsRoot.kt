@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -67,10 +68,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,6 +93,7 @@ import com.smokkych.glassdocs.core.ui.LocalIsEnglish
 import com.smokkych.glassdocs.core.ui.LocalModalHost
 import com.smokkych.glassdocs.core.ui.LocalSurfaceBackdrop
 import com.smokkych.glassdocs.core.ui.LocalThemeConfig
+import com.smokkych.glassdocs.core.ui.M3ExpressiveShape
 import com.smokkych.glassdocs.core.ui.NavBarPosition
 import com.smokkych.glassdocs.core.ui.UiStyle
 import com.smokkych.glassdocs.core.ui.adaptiveFabShape
@@ -156,7 +160,6 @@ fun GlassDocsRoot(
     val themeConfig = LocalThemeConfig.current
     val isDark = LocalIsDarkTheme.current
     val isEn = LocalIsEnglish.current
-    val backdrop = rememberGlassBackdrop()
     val modalHost = remember { AdaptiveModalHostState() }
     val rootSnackbarHost = remember { SnackbarHostState() }
 
@@ -166,6 +169,7 @@ fun GlassDocsRoot(
 
     val openDoc = activeDocument
     val needsBackdrop = themeConfig.style.usesLiveBackdrop && openDoc == null
+    val backdrop = if (needsBackdrop) rememberGlassBackdrop() else null
 
     BackHandler(enabled = modalHost.isShowing && openDoc == null) {
         modalHost.dismiss()
@@ -348,23 +352,58 @@ fun GlassDocsRoot(
     }
 
     val fabButton: @Composable () -> Unit = {
-        FloatingActionButton(
-            onClick = { fabMenuExpanded = !fabMenuExpanded },
-            shape = adaptiveFabShape(themeConfig),
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.size((themeConfig.navBarHeightDp - 4).coerceIn(52, 64).dp)
-        ) {
-            Icon(
-                imageVector = if (fabMenuExpanded) Icons.Rounded.Close else Icons.Rounded.Add,
-                contentDescription = null,
-                modifier = Modifier.size(25.dp)
-            )
+        val fabSize = (themeConfig.navBarHeightDp - 4).coerceIn(52, 64).dp
+        val fabShape = adaptiveFabShape(themeConfig)
+        val useCustomPathFab = themeConfig.style == UiStyle.MATERIAL_3_EXPRESSIVE &&
+            themeConfig.m3ExpressiveFab &&
+            themeConfig.m3Shape != M3ExpressiveShape.ARCH &&
+            themeConfig.m3Shape != M3ExpressiveShape.PILL
+        if (useCustomPathFab) {
+            // Avoid HWUI/Skia RenderNode shadow tessellation on concave GenericShape paths
+            // (can hang/crash RenderThread on ColorOS 17 / Android 17): cast a convex CircleShape
+            // shadow underneath and clip the expressive shape cleanly on top.
+            Box(
+                modifier = Modifier
+                    .size(fabSize)
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = CircleShape,
+                        clip = false
+                    )
+                    .clip(fabShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .clickable(
+                        role = Role.Button,
+                        onClick = { fabMenuExpanded = !fabMenuExpanded }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (fabMenuExpanded) Icons.Rounded.Close else Icons.Rounded.Add,
+                    contentDescription = loc("Открыть или создать файл", "Open or create file"),
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(25.dp)
+                )
+            }
+        } else {
+            FloatingActionButton(
+                onClick = { fabMenuExpanded = !fabMenuExpanded },
+                shape = fabShape,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(fabSize)
+            ) {
+                Icon(
+                    imageVector = if (fabMenuExpanded) Icons.Rounded.Close else Icons.Rounded.Add,
+                    contentDescription = loc("Открыть или создать файл", "Open or create file"),
+                    modifier = Modifier.size(25.dp)
+                )
+            }
         }
     }
 
     CompositionLocalProvider(
-        LocalGlassBackdrop provides if (needsBackdrop) backdrop else null,
+        LocalGlassBackdrop provides backdrop,
         LocalSurfaceBackdrop provides null,
         LocalModalHost provides modalHost
     ) {
@@ -373,7 +412,7 @@ fun GlassDocsRoot(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (needsBackdrop) Modifier.glassRoot(backdrop) else Modifier)
+                    .then(if (backdrop != null) Modifier.glassRoot(backdrop) else Modifier)
             ) {
                 // Background-only sibling (no full-screen surfaceBackdrop GraphicsLayer recording overhead!)
                 Box(

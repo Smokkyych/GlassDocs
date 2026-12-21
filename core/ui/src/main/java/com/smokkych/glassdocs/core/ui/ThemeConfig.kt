@@ -333,57 +333,36 @@ class ThemeRepository(context: Context) {
         appContext.getSharedPreferences("glassdocs_theme", Context.MODE_PRIVATE)
     }
 
-    private val _config = MutableStateFlow(AppThemeConfig())
-    val config: StateFlow<AppThemeConfig> = _config.asStateFlow()
-
     private val stateLock = Any()
-    private var isLoaded = false
-    private val pendingUpdates = mutableListOf<(AppThemeConfig) -> AppThemeConfig>()
+    private val _config: MutableStateFlow<AppThemeConfig>
+    val config: StateFlow<AppThemeConfig>
 
     init {
-        ioScope.launch {
-            val loaded = load()
-            var toSave: AppThemeConfig? = null
-            synchronized(stateLock) {
-                var merged = loaded
-                if (pendingUpdates.isNotEmpty()) {
-                    for (transform in pendingUpdates) {
-                        merged = transform(merged)
-                    }
-                    pendingUpdates.clear()
-                    toSave = merged
-                }
-                isLoaded = true
-                _config.value = merged
-                AppLocaleState.isEnglish = merged.appLanguage.isEnglish()
-            }
-            toSave?.let { save(it) }
-        }
-    }
-
-    fun update(transform: (AppThemeConfig) -> AppThemeConfig) {
-        val shouldPersist: Boolean = synchronized(stateLock) {
-            if (!isLoaded) {
-                pendingUpdates.add(transform)
-                _config.update(transform)
-                AppLocaleState.isEnglish = _config.value.appLanguage.isEnglish()
-                false
-            } else {
-                var snapshot = _config.value
-                _config.update { current ->
-                    transform(current).also { snapshot = it }
-                }
-                AppLocaleState.isEnglish = snapshot.appLanguage.isEnglish()
-                true
-            }
-        }
-        if (shouldPersist) {
-            // ioScope is single-threaded (limitedParallelism(1)); reading latest config under stateLock
-            // guarantees out-of-order concurrent updates can never overwrite newer preferences on disk.
+        val (loaded, needsUpgradeSave) = load()
+        _config = MutableStateFlow(loaded)
+        config = _config.asStateFlow()
+        AppLocaleState.isEnglish = loaded.appLanguage.isEnglish()
+        if (needsUpgradeSave) {
             ioScope.launch {
                 val latest = synchronized(stateLock) { _config.value }
                 save(latest)
             }
+        }
+    }
+
+    fun update(transform: (AppThemeConfig) -> AppThemeConfig) {
+        synchronized(stateLock) {
+            var snapshot = _config.value
+            _config.update { current ->
+                transform(current).also { snapshot = it }
+            }
+            AppLocaleState.isEnglish = snapshot.appLanguage.isEnglish()
+        }
+        // ioScope is single-threaded (limitedParallelism(1)); reading latest config under stateLock
+        // guarantees out-of-order concurrent updates can never overwrite newer preferences on disk.
+        ioScope.launch {
+            val latest = synchronized(stateLock) { _config.value }
+            save(latest)
         }
     }
 
@@ -669,7 +648,7 @@ class ThemeRepository(context: Context) {
         }
     }
 
-    private fun load(): AppThemeConfig {
+    private fun load(): Pair<AppThemeConfig, Boolean> {
         val tuningVersion = prefs.getInt("liquid_glass_tuning_v", 0)
         val upgradeOptics = tuningVersion < 2
         val loaded = AppThemeConfig(
@@ -733,10 +712,7 @@ class ThemeRepository(context: Context) {
             codeUseMonospace = prefs.getBoolean("code_use_mono", true),
             codeWrapLines = prefs.getBoolean("code_wrap_lines", false)
         )
-        if (upgradeOptics) {
-            save(loaded)
-        }
-        return loaded
+        return loaded to upgradeOptics
     }
 
     private inline fun <reified T : Enum<T>> enumPref(key: String, default: T): T =

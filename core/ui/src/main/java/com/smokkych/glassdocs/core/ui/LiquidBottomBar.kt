@@ -251,13 +251,18 @@ fun LiquidBottomBar(
         return
     }
 
-    val outerBackdrop = LocalGlassBackdrop.current?.layerBackdrop
-    val barExportedBackdrop = rememberLayerBackdrop()
-    val tabsContentBackdrop = rememberLayerBackdrop()
-    val lensCombinedBackdrop = if (outerBackdrop != null) {
-        rememberCombinedBackdrop(outerBackdrop, barExportedBackdrop, tabsContentBackdrop)
+    val useGlassDroplet = isLiquidGlass && caps.nativeBlurReady
+    val outerBackdrop = if (useGlassDroplet) LocalGlassBackdrop.current?.layerBackdrop else null
+    val barExportedBackdrop = if (useGlassDroplet) rememberLayerBackdrop() else null
+    val tabsContentBackdrop = if (useGlassDroplet) rememberLayerBackdrop() else null
+    val lensCombinedBackdrop = if (useGlassDroplet && barExportedBackdrop != null && tabsContentBackdrop != null) {
+        if (outerBackdrop != null) {
+            rememberCombinedBackdrop(outerBackdrop, barExportedBackdrop, tabsContentBackdrop)
+        } else {
+            rememberCombinedBackdrop(barExportedBackdrop, tabsContentBackdrop)
+        }
     } else {
-        rememberCombinedBackdrop(barExportedBackdrop, tabsContentBackdrop)
+        null
     }
 
     val padH = 5.dp
@@ -387,12 +392,10 @@ fun LiquidBottomBar(
         val lensShape = remember(lensRadius) { RoundedCornerShape(lensRadius) }
         val dragExtraScale = if (config.microAnimations) (config.lensDragScale - 1f).coerceIn(0f, 0.42f) else 0f
 
-        val useGlassDroplet = isLiquidGlass && caps.nativeBlurReady
-
         // Sibling 1: Translucent Glass Pill Bar background
         GlassSurface(
             modifier = Modifier.fillMaxSize(),
-            exportedBackdrop = if (useGlassDroplet) barExportedBackdrop else null,
+            exportedBackdrop = barExportedBackdrop,
             cornerRadius = barCorner
         ) {
             if (!useGlassDroplet) {
@@ -485,7 +488,7 @@ fun LiquidBottomBar(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = padH, end = padH, top = padV, bottom = padV + dockedBottomInset)
-                .then(if (useGlassDroplet) Modifier.layerBackdrop(tabsContentBackdrop) else Modifier)
+                .then(if (tabsContentBackdrop != null) Modifier.layerBackdrop(tabsContentBackdrop) else Modifier)
         ) {
             items.forEachIndexed { index, item ->
                 LiquidNavTabButton(
@@ -509,7 +512,7 @@ fun LiquidBottomBar(
         // Sibling 3 (UNCLIPPED!): True iOS 26 / ttcuz Optical Liquid Glass Droplet
         // CRITICAL: horizontal movement uses Modifier.offset (layout coordinates), NEVER layerBlock.translationX,
         // so onDrawBackdrop { scale(zoom, pivot = center) } & lens() stay 100% centered on EVERY tab (0, 1, 2, 3)!
-        if (useGlassDroplet) {
+        if (useGlassDroplet && lensCombinedBackdrop != null) {
             val accent = MaterialTheme.colorScheme.primary
             val op = config.lensOpacity.coerceIn(0.2f, 1.0f)
             val lensStyle = config.lensStyle

@@ -31,13 +31,14 @@ object ExpressiveShapes {
 
     /** Smooth mathematical superellipse ("Squircle", n = 3.2). */
     val Squircle: Shape = GenericShape { size, _ ->
+        if (size.width <= 0f || size.height <= 0f) return@GenericShape
         val cx = size.width / 2f
         val cy = size.height / 2f
         val rx = size.width / 2f
         val ry = size.height / 2f
         val exp = 2.0 / 3.2
-        val steps = 72
-        for (i in 0..steps) {
+        val steps = 64
+        for (i in 0 until steps) {
             val theta = (2.0 * PI * i) / steps
             val ct = cos(theta)
             val st = sin(theta)
@@ -60,12 +61,13 @@ object ExpressiveShapes {
 
     private fun polarHarmonicShape(lobes: Int, amplitude: Float, phaseRad: Double): Shape =
         GenericShape { size, _ ->
+            if (size.width <= 0f || size.height <= 0f) return@GenericShape
             val cx = size.width / 2f
             val cy = size.height / 2f
             val maxR = min(size.width, size.height) / 2f
             val baseR = maxR / (1f + amplitude)
-            val steps = 96
-            for (i in 0..steps) {
+            val steps = 64
+            for (i in 0 until steps) {
                 val theta = (2.0 * PI * i) / steps
                 val r = baseR * (1f + amplitude * cos(lobes * (theta + phaseRad)).toFloat())
                 val x = cx + r * cos(theta).toFloat()

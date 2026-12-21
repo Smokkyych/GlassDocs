@@ -1057,6 +1057,7 @@ fun AdaptiveLoadingIndicator(
         val cx = this.size.width / 2f
         val cy = this.size.height / 2f
         val outerR = min(cx, cy)
+        if (outerR <= 0f) return@Canvas
 
         if (containerBg.alpha > 0.01f) {
             drawCircle(color = containerBg, radius = outerR, center = Offset(cx, cy))
@@ -1078,8 +1079,8 @@ fun AdaptiveLoadingIndicator(
         }
 
         path.rewind()
-        val steps = 72
-        for (i in 0..steps) {
+        val steps = 64
+        for (i in 0 until steps) {
             val theta = (2.0 * PI * i) / steps
             val r0 = polarFactor(seg, theta)
             val r1 = polarFactor(nextSeg, theta)

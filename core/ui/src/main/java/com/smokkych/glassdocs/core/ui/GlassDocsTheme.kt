@@ -1,6 +1,8 @@
 package com.smokkych.glassdocs.core.ui
 
+import android.content.Context
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
@@ -77,14 +79,14 @@ fun GlassDocsTheme(
             if (isDark) buildCustomDarkScheme(staticAccent) else buildCustomLightScheme(staticAccent)
         }
         config.accent == AccentPreset.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && systemPaletteActive -> {
-            if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            safeDynamicColorScheme(context, isDark)
         }
         config.accent == AccentPreset.DYNAMIC && wallpaperAccent != null -> {
             if (isDark) buildCustomDarkScheme(Color(wallpaperAccent))
             else buildCustomLightScheme(Color(wallpaperAccent))
         }
         config.accent == AccentPreset.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            safeDynamicColorScheme(context, isDark)
         }
         config.accent == AccentPreset.CUSTOM -> {
             val c = Color(config.customAccentArgb)
@@ -308,6 +310,14 @@ private fun buildAppTypography(
         labelSmall = base.labelSmall.adapt()
     )
 }
+
+@RequiresApi(Build.VERSION_CODES.S)
+private fun safeDynamicColorScheme(context: Context, isDark: Boolean): ColorScheme =
+    runCatching {
+        if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    }.getOrElse {
+        if (isDark) buildCustomDarkScheme(Color(0xFF3B82F6)) else buildCustomLightScheme(Color(0xFF3B82F6))
+    }
 
 /**
  * Guarantees legible foreground on any custom or wallpaper accent color.

@@ -185,11 +185,17 @@ fun GlassSurface(
             }
             Box(
                 modifier = modifier
-                    .shadow(
-                        elevation = 8.dp,
-                        shape = resolvedShape,
-                        ambientColor = accent.copy(alpha = 0.14f),
-                        spotColor = Color.Black.copy(alpha = 0.24f)
+                    .then(
+                        if (isFullBleedDocked || shape != null) {
+                            Modifier
+                        } else {
+                            Modifier.shadow(
+                                elevation = 8.dp,
+                                shape = resolvedShape,
+                                ambientColor = accent.copy(alpha = 0.14f),
+                                spotColor = Color.Black.copy(alpha = 0.24f)
+                            )
+                        }
                     )
                     .clip(resolvedShape)
                     .background(bg)
